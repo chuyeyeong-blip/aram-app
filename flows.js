@@ -124,7 +124,7 @@
     return block('디지털 배움터 · '+(i+1)+' / '+steps.length,state.course,'<div class="rf-progress" aria-hidden="true"><i style="width:'+((i+1)/3*100)+'%"></i></div><p class="rf-lead">'+steps[i]+'</p>',btn(i===2?'연습 마치기':'해봤어요, 다음 단계','next',true)+read(steps[i])+btn(i?'이전 단계':'다른 주제','prev')) ;
   }
   const pages={talk,news,local,med,weather,travel,benefit,learn};
-  window.resident=id=> pages[id]?'<article class="rf-flow"><div class="rf-heading"><span class="rf-icon" aria-hidden="true">'+icons[id]+'</span><h1>'+titles[id]+'</h1></div>'+pages[id]()+'</article>':'';
+  window.resident=id=> pages[id]?'<article class="rf-flow">'+(id==='talk'?'':'<div class="rf-heading"><span class="rf-icon" aria-hidden="true">'+icons[id]+'</span><h1>'+titles[id]+'</h1></div>')+pages[id]()+'</article>':'';
   document.addEventListener('click',e=>{
     const el=e.target.closest('[data-r]');if(!el)return;
     const key=el.dataset.r;

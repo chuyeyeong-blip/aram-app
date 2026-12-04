@@ -7,11 +7,16 @@
   const expressions = [['반가움','😊'],['기쁨','😄'],['경청','🙂'],['걱정','😟'],['위로','😌'],['응원','😃'],['놀람','😮'],['궁금함','🤔'],['차분함','😌'],['고마움','🥰']];
   let friend = '서윤';
   let expression = 0;
+  let standby = null;
+  let standbyOn = false;
+  let autoListen = true;
+  const ids = ['seoyun', 'jiho', 'yuna', 'taejun'];
+  const profiles = ['https://aram-asan.pages.dev/friends/seoyun/neutral.webp','https://aram-asan.pages.dev/friends/jiho/neutral.webp','https://aram-asan.pages.dev/friends/yuna/neutral.webp?v=3','https://aram-asan.pages.dev/friends/taejun/neutral.webp?v=2'];
   try { const saved = localStorage.getItem('aram-friend'); if (friends.includes(saved)) friend = saved; } catch {}
 
-  window.voicePanel = () => '<section class="panel rf-card"><div class="eyebrow">내 AI 친구</div><h2>함께 이야기할 친구를 골라요</h2><div class="friend-grid">' + friends.map((name, i) => '<button data-friend="' + i + '" aria-pressed="' + (name === friend) + '" ' + (active ? 'disabled' : '') + '><span aria-hidden="true">' + ['😊','🙂','🌼','🌿'][i] + '</span>' + name + '</button>').join('') + '</div><p>친구의 이름을 선택하고 대화를 시작해요. 친구들은 같은 AI 음성을 사용해요.</p><div class="friend-expression"><span aria-hidden="true">'+expressions[expression][1]+'</span><strong>'+expressions[expression][0]+' 표정</strong><button data-expression>다른 표정 보기</button></div><p class="rf-muted">표정은 예시이며 대화 내용을 자동 분석하지 않아요.</p></section><section class="panel rf-card"><div class="eyebrow">실시간 AI 음성 말동무</div><h2>' + esc(friend) + '와 이야기해요</h2><p>인사한 뒤 말하기 버튼을 누르고 편하게 말씀해 주세요. 대화 음성은 OpenAI에 전달돼요.</p><p role="status" id="voice-state">' + esc(status) + '</p>' +
-    (location.protocol === 'file:' ? '<a class="primary" href="' + localOrigin + '/#talk">음성 대화 화면 열기</a>' : '<div class="actions"><button class="primary" data-speak ' + (active?.phase === 'ready' ? '' : 'hidden') + '>말하기</button><button class="secondary" data-voice>' + (active ? '대화 끝내기' : '음성 대화 시작') + '</button></div>') +
-    '<p id="voice-caption">' + esc(caption) + '</p></section>';
+  window.voicePanel = () => '<section class="companion"><div class="eyebrow">나의 AI 친구</div><h2>오늘은 누구와 이야기할까요?</h2><div class="companion-profile"><img src="' + profiles[friends.indexOf(friend)] + '" alt="' + esc(friend) + '의 모습"><div><strong>' + esc(friend) + '</strong><p><span class="standby-dot ' + (standbyOn?'on':'') + '"></span>' + (standbyOn?'대기 켜짐':'대기 꺼짐') + '</p></div></div><div class="companion-choices" aria-label="AI 친구 선택">' + friends.map((name, i) => '<button data-friend="' + i + '" aria-pressed="' + (name === friend) + '" ' + (active || standbyOn ? 'disabled' : '') + '>' + name + '</button>').join('') + '</div>' +
+    (location.protocol === 'file:' ? '<a class="primary companion-main" href="' + localOrigin + '/#talk">실시간 음성 대화 열기</a>' : '<button class="primary companion-main" data-voice>' + icon('mic') + (active ? '대화 끝내기' : '실시간 음성 대화 열기') + '</button>') +
+    '<p role="status" id="voice-state">' + esc(status) + '</p><p id="voice-caption">' + esc(caption) + '</p><button class="secondary" data-speak ' + (active?.phase === 'ready' && !autoListen ? '' : 'hidden') + '>말하기</button><hr><h3>음성 대기 체험</h3><div class="standby-note">이 화면에서 친구 이름을 부르면 대화가 시작돼요. 대기를 켜면 브라우저의 음성 인식이 마이크를 사용해요.</div><button class="secondary companion-standby" data-standby ' + (active ? 'disabled' : '') + '>' + (standbyOn?'대기 끄기':'대기 켜기') + '</button><p class="standby-help">화면을 벗어나거나 대기를 끄면 듣기를 멈춰요. 지원 여부는 브라우저에 따라 달라요.</p></section>';
 
   function message(text) {
     status = text;
@@ -34,8 +39,9 @@
     clearTimeout(session.responseTimer);
     mute(session);
     session.phase = 'ready';
-    message('말씀하시려면 말하기를 눌러 주세요.');
-    showSpeak(true);
+    message(autoListen ? '말씀해 주세요.' : '말씀하시려면 말하기를 눌러 주세요.');
+    showSpeak(!autoListen);
+    if (autoListen) listen(session);
   }
 
   function finish(text) {
@@ -52,6 +58,7 @@
       session.audio.srcObject = null;
       session.audio.remove();
     }
+    render();
     showSpeak(false);
     message(text);
     const button = document.querySelector('[data-voice]');
@@ -64,7 +71,7 @@
     showSpeak(false);
     session.track.enabled = true;
     message('듣고 있어요. 편하게 말씀하세요.');
-    session.listenTimer = setTimeout(() => {
+    if (!autoListen) session.listenTimer = setTimeout(() => {
       if (active === session && session.phase === 'listening') {
         mute(session);
         session.channel.send(JSON.stringify({ type: 'input_audio_buffer.clear' }));
@@ -77,6 +84,8 @@
     if (active !== session) return;
     if (event.type === 'error') {
       finish('대화 연결에 문제가 생겼어요. 다시 시작해 주세요.');
+    } else if (event.type === 'conversation.item.input_audio_transcription.completed' && event.transcript?.replace(/\s/g, '').includes('이제그만')) {
+      finish('대화를 끝냈어요. 마이크가 꺼졌어요.');
     } else if (event.type === 'input_audio_buffer.speech_started' && session.phase === 'listening') {
       clearTimeout(session.listenTimer);
       message('말씀을 듣고 있어요.');
@@ -115,6 +124,7 @@
   }
 
   async function start() {
+    stopStandby();
     const session = { cancel: new AbortController(), audio: new Audio(), phase: 'connecting' };
     active = session;
     caption = '';
@@ -122,7 +132,7 @@
     message('연결을 준비하고 있어요.');
     try {
       const response = await fetch('/api/ready', { signal: session.cancel.signal });
-      if (!(await response.json()).ready) throw Error('음성 서비스 설정을 확인해 주세요.');
+      if (!response.ok || !(await response.json()).ready) throw Error('음성 서비스 설정을 확인해 주세요.');
       if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) throw Error('마이크를 지원하는 브라우저에서 열어 주세요.');
       message('마이크 사용을 허용해 주세요.');
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -165,7 +175,7 @@
       channel.onmessage = event => { try { handleEvent(session, JSON.parse(event.data)); } catch { finish('대화 연결에 문제가 생겼어요. 다시 시작해 주세요.'); } };
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      const result = await fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: offer.sdp, signal: session.cancel.signal });
+      const result = await fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/sdp', 'X-Aram-Friend': ids[friends.indexOf(friend)] }, body: offer.sdp, signal: session.cancel.signal });
       if (!result.ok) throw Error(await result.text());
       await pc.setRemoteDescription({ type: 'answer', sdp: await result.text() });
     } catch (error) {
@@ -175,7 +185,8 @@
 
   document.addEventListener('click', event => {
     const choice = event.target.closest('[data-friend]');
-    if (event.target.closest('[data-expression]') && !active) { expression = (expression + 1) % expressions.length; render(); }
+    if (event.target.closest('[data-standby]')) { toggleStandby(); }
+    else if (event.target.closest('[data-expression]') && !active) { expression = (expression + 1) % expressions.length; render(); }
     else if (choice && !active) {
       friend = friends[Number(choice.dataset.friend)] || friends[0];
       try { localStorage.setItem('aram-friend', friend); } catch {}
@@ -190,7 +201,21 @@
     }
   });
 
-  function leave() { if (active) finish('대화가 끝났어요.'); caption = ''; }
+  function stopStandby() { const current = standby; standby = null; standbyOn = false; if (current) current.abort(); }
+  function toggleStandby() {
+    if (standby) { stopStandby(); status = '대기가 꺼졌어요.'; render(); return; }
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) { message('이 브라우저는 음성 대기를 지원하지 않아요. 음성 대화 버튼을 이용해 주세요.'); return; }
+    const recognition = standby = new Recognition();
+    recognition.lang = 'ko-KR'; recognition.continuous = true; recognition.interimResults = false;
+    recognition.onstart = () => { if (standby !== recognition) return; standbyOn = true; status = '대기 중이에요. ' + friend + '의 이름을 불러 주세요.'; render(); };
+    recognition.onresult = event => { for (let i = event.resultIndex; i < event.results.length; i++) { const words = event.results[i][0].transcript.replace(/\s/g, ''); if (words.includes('이제그만')) { stopStandby(); status='대기가 꺼졌어요.'; render(); return; } if (words.includes(friend)) { stopStandby(); start(); return; } } };
+    recognition.onerror = event => { if (standby !== recognition) return; stopStandby(); status = event.error === 'not-allowed' ? '마이크 권한을 허용해 주세요.' : '음성 대기가 중단됐어요. 다시 켜 주세요.'; render(); };
+    recognition.onend = () => { if (standby !== recognition) return; standby = null; standbyOn = false; status = '음성 대기가 종료됐어요. 다시 켜 주세요.'; render(); };
+    try { recognition.start(); message('마이크 사용을 허용해 주세요.'); } catch { stopStandby(); message('음성 대기를 시작하지 못했어요.'); }
+  }
+  function leave() { stopStandby(); if (active) finish('대화가 끝났어요.'); caption = ''; }
   window.addEventListener('hashchange', () => { if (location.hash !== '#talk') leave(); });
   window.addEventListener('pagehide', leave);
+  document.addEventListener('visibilitychange', () => { if (document.hidden && standby) { stopStandby(); status = '화면을 벗어나 음성 대기가 꺼졌어요.'; } });
 })();

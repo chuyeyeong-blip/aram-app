@@ -12,7 +12,7 @@ function home(){
   return '<div class="heading"><div class="eyebrow">6월 12일 금요일 · 송악면</div><h1>순자님, 반가워요.</h1></div><section class="hero"><div class="scene" aria-hidden="true"><div class="ring"></div><div class="fruit"><i class="eyes"></i><i class="smile"></i></div></div><div class="eyebrow">AI 말동무</div><h2>아람이랑<br>이야기해요</h2><button class="primary" data-page="talk">'+icon('mic')+'말동무 열기</button></section><div class="headerline sectiontitle"><h2>오늘 챙길 일</h2></div><div class="schedule">'+entry('med','낮 12시','점심 식사 확인')+entry('weather','나가기 전','농사 날씨 살펴보기')+'</div><button class="all-services" data-page="menu">'+icon('grid')+'생활 도우미 전체 보기</button>'
 }
 function render(){
-  const route=location.hash.slice(1);
+  const route=location.hash.slice(1)||'talk';
   const id=route==='menu'||Object.hasOwn(features,route)?route:'home';
   const tab=['home','talk','care'].includes(id)?id:'menu';
   const tabs=[['home','home','홈'],['talk','talk','말동무'],['care','care','돌봄'],['menu','grid','전체']];
