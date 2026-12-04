@@ -58,22 +58,29 @@
     try {
       const response = await fetch('/api/weather', { cache: 'no-store' });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || '?? ??? ???? ????.');
+      if (!response.ok) throw new Error(data.error || '날씨 정보를 불러오지 못했어요.');
       weatherData = data;
     } catch (error) {
-      weatherError = error.message || '?? ??? ???? ????.';
+      weatherError = error.message || '날씨 정보를 불러오지 못했어요.';
     } finally {
       weatherLoading = false;
       if (location.hash === '#weather') render();
     }
   }
   function weather(){
-    if (!weatherData) return block('??? ? ???', '?? ?? ?? ??', '<p>' + esc(weatherLoading ? '??? ???? ???.' : weatherError || '??? ??? ??? ???.') + '</p><p class="rf-muted">??? ?????? ?? ?? ?????.</p>', weatherLoading ? '' : btn('?? ????', 'refreshWeather', true));
+    if (!weatherData) return block('기상청 · 송악면', '지금 우리 동네 날씨', '<p>' + esc(weatherLoading ? '날씨를 불러오고 있어요.' : weatherError || '기상청 실황을 확인해 보세요.') + '</p><p class="rf-muted">송악면 행정복지센터 인근 격자 기준이에요.</p>', weatherLoading ? '' : btn('날씨 확인하기', 'refreshWeather', true));
     const d = weatherData;
-    const summary = '??? ?????? ??. ?? ' + d.temperature + '?. ' + (d.wind == null ? '' : '?? ?? ' + d.wind + '??. ') + (d.rain == null ? '' : '1?? ??? ' + d.rain + '.');
-    return block('??? ? ??? ?????? ??', '?? ?? ?? ??', '<div class="rf-forecast"><strong>' + esc(d.temperature) + '?</strong><div>??</div></div>' + row('??', d.humidity == null ? '?? ??' : esc(d.humidity) + '%') + row('??', d.wind == null ? '?? ??' : '?? ' + esc(d.wind) + 'm') + row('1?? ???', d.rain == null ? '?? ??' : esc(d.rain)) + '<p class="rf-muted">?? ?? ' + esc(d.observedAt) + ' ? ??? ?????</p><p><a href="https://www.weather.go.kr/" target="_blank" rel="noopener">??? ?????? ??? ?? ??</a></p>', read(summary) + btn('?? ??', 'refreshWeather'));
+    const summary = '송악면 행정복지센터 인근. 기온 ' + d.temperature + '도. ' + (d.wind == null ? '' : '풍속 초속 ' + d.wind + '미터. ') + (d.rain == null ? '' : '1시간 강수량 ' + d.rain + '.');
+    return block('기상청 · 송악면 행정복지센터 인근', '지금 우리 동네 날씨', '<div class="rf-forecast"><strong>' + esc(d.temperature) + '°</strong><div>기온</div></div>' + row('습도', d.humidity == null ? '정보 없음' : esc(d.humidity) + '%') + row('풍속', d.wind == null ? '정보 없음' : '초속 ' + esc(d.wind) + 'm') + row('1시간 강수량', d.rain == null ? '정보 없음' : esc(d.rain)) + '<p class="rf-muted">관측 기준 ' + esc(d.observedAt) + ' · 기상청 초단기실황</p><p><a href="https://www.weather.go.kr/" target="_blank" rel="noopener">기상청 날씨누리에서 예보와 특보 확인</a></p>', read(summary) + btn('다시 확인', 'refreshWeather'));
+  }
+  function taxi(){
+    const destination = esc(state.taxiDestination || '');
+    if (state.taxiStep === 'requested') return block('마중택시 · 호출 체험', '호출을 체험했어요', '<p>실제 택시는 배차되지 않았어요.</p>' + row('목적지', destination) + '<p>실제 이용 가능 여부와 배차는 담당 기관에 확인해 주세요.</p>', btn('다시 입력하기', 'taxiEdit') + btn('다른 교통수단 보기', 'taxiBack'));
+    if (state.taxiStep === 'confirm') return block('마중택시 · 호출 체험', '목적지를 확인해 주세요', row('도착 장소', destination) + '<p>호출 화면을 체험할 수 있어요. 실제 호출은 진행되지 않습니다.</p>', btn('호출 체험하기', 'taxiRequest', true) + btn('목적지 수정', 'taxiEdit'));
+    return block('마중택시 · 호출 체험', '어디까지 가시나요?', '<p>가고 싶은 장소나 주소를 입력해 주세요.</p><div class="rf-note"><label for="taxi-destination">도착 장소</label><input id="taxi-destination" maxlength="100" value="' + destination + '" placeholder="예: 아산시 보건소" autocomplete="off"></div><p class="rf-muted">목적지를 확인한 다음 호출을 체험합니다.</p>', btn('목적지 확인', 'taxiConfirm', true) + btn('다른 교통수단 보기', 'taxiBack'));
   }
   function travel(){
+    if (state.place === '마중택시') return taxi();
     const trips=[
       ['보건소 가는 시내버스','마을회관 앞에서 타고 보건소 앞에서 내려요.','오전 9시 20분','마을회관 앞 → 보건소 앞'],
       ['온양온천역 가는 시내버스','마을회관 앞에서 타고 온양온천역 앞에서 내려요.','오전 10시 10분','마을회관 앞 → 온양온천역'],
@@ -123,7 +130,15 @@
     if(key==='unscan')state.scan=false;
     if(key==='schedule'){const input=document.getElementById('rf-time');if(!input.value.trim()){input.setCustomValidity('복용 시간과 방법을 입력하세요.');input.reportValidity();input.oninput=()=>input.setCustomValidity('');return}state.schedule=input.value.trim();state.scan=false}
     if(key.startsWith('period'))state.period=['오전','낮','오후'][Number(key.slice(6))];
-    if(key.startsWith('place'))state.place=places[Number(key.slice(5))];
+    if(key.startsWith('place')){state.place=places[Number(key.slice(5))];state.taxiStep='';}
+    if(key==='taxiConfirm'){
+      const input=document.getElementById('taxi-destination');
+      if(!input.value.trim()){input.setCustomValidity('도착 장소를 입력해 주세요.');input.reportValidity();input.oninput=()=>input.setCustomValidity('');return}
+      state.taxiDestination=input.value.trim();state.taxiStep='confirm';
+    }
+    if(key==='taxiRequest')state.taxiStep='requested';
+    if(key==='taxiEdit')state.taxiStep='';
+    if(key==='taxiBack'){state.place='';state.taxiStep='';}
     if(key==='benefit')state.benefit=!state.benefit;
     if(/^course\d+$/.test(key)){state.course=Object.keys(courses)[Number(key.slice(6))];state.lesson=0}
     if(key==='next')state.lesson++;
