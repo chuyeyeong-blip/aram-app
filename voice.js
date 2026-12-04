@@ -10,13 +10,20 @@
   let standby = null;
   let standbyOn = false;
   let autoListen = true;
+  let suggested = null;
   const ids = ['seoyun', 'jiho', 'yuna', 'taejun'];
   const profiles = ['https://aram-asan.pages.dev/friends/seoyun/neutral.webp','https://aram-asan.pages.dev/friends/jiho/neutral.webp','https://aram-asan.pages.dev/friends/yuna/neutral.webp?v=3','https://aram-asan.pages.dev/friends/taejun/neutral.webp?v=2'];
   try { const saved = localStorage.getItem('aram-friend'); if (friends.includes(saved)) friend = saved; } catch {}
 
   window.voicePanel = () => '<section class="companion"><div class="eyebrow">나의 AI 친구</div><h2>오늘은 누구와 이야기할까요?</h2><div class="companion-profile"><img src="' + profiles[friends.indexOf(friend)] + '" alt="' + esc(friend) + '의 모습"><div><strong>' + esc(friend) + '</strong><p><span class="standby-dot ' + (standbyOn?'on':'') + '"></span>' + (standbyOn?'대기 켜짐':'대기 꺼짐') + '</p></div></div><div class="companion-choices" aria-label="AI 친구 선택">' + friends.map((name, i) => '<button data-friend="' + i + '" aria-pressed="' + (name === friend) + '" ' + (active || standbyOn ? 'disabled' : '') + '>' + name + '</button>').join('') + '</div>' +
     (location.protocol === 'file:' ? '<a class="primary companion-main" href="' + localOrigin + '/#talk">실시간 음성 대화 열기</a>' : '<button class="primary companion-main" data-voice>' + icon('mic') + (active ? '대화 끝내기' : '실시간 음성 대화 열기') + '</button>') +
-    '<p role="status" id="voice-state">' + esc(status) + '</p><p id="voice-caption">' + esc(caption) + '</p><button class="secondary" data-speak ' + (active?.phase === 'ready' && !autoListen ? '' : 'hidden') + '>말하기</button><hr><h3>음성 대기 체험</h3><div class="standby-note">이 화면에서 친구 이름을 부르면 대화가 시작돼요. 대기를 켜면 브라우저의 음성 인식이 마이크를 사용해요.</div><button class="secondary companion-standby" data-standby ' + (active ? 'disabled' : '') + '>' + (standbyOn?'대기 끄기':'대기 켜기') + '</button><p class="standby-help">화면을 벗어나거나 대기를 끄면 듣기를 멈춰요. 지원 여부는 브라우저에 따라 달라요.</p></section>';
+    '<p role="status" id="voice-state">' + esc(status) + '</p><p id="voice-caption">' + esc(caption) + '</p><div id="voice-action">' + actionCard() + '</div><button class="secondary" data-speak ' + (active?.phase === 'ready' && !autoListen ? '' : 'hidden') + '>말하기</button><button class="secondary" data-listen-mode aria-pressed="' + (!autoListen) + '">' + (autoListen ? '말할 때만 마이크 켜기' : '자동으로 듣기') + '</button><p class="standby-help">자동 듣기는 주변 말소리를 함께 인식할 수 있어요.</p><hr><h3>음성 대기 체험</h3><div class="standby-note">이 화면에서 친구 이름을 부르면 대화가 시작돼요. 대기를 켜면 브라우저의 음성 인식이 마이크를 사용해요.</div><button class="secondary companion-standby" data-standby ' + (active ? 'disabled' : '') + '>' + (standbyOn?'대기 끄기':'대기 켜기') + '</button><p class="standby-help">화면을 벗어나거나 대기를 끄면 듣기를 멈춰요. 지원 여부는 브라우저에 따라 달라요.</p></section>';
+
+  function actionCard() {
+    if (!suggested) return '';
+    if (suggested.kind === 'map') return '<p>지도에서 장소를 확인해요.</p><a class="primary companion-main" href="https://map.naver.com/p/search/' + encodeURIComponent(suggested.place || '아산시') + '" target="_blank" rel="noopener">지도 열기</a>';
+    return '<p>' + (suggested.kind === 'taxi' ? '마중택시 화면에서 목적지를 확인해요.' : '복지 안내 화면을 열어요.') + '</p><button class="primary companion-main" data-voice-action="' + suggested.kind + '">' + (suggested.kind === 'taxi' ? '마중택시 열기' : '복지 안내 열기') + '</button>';
+  }
 
   function message(text) {
     status = text;
@@ -110,6 +117,18 @@
       ready(session);
     } else if (event.type === 'response.done') {
       const output = event.response?.output || [];
+      const calls = output.filter(item => item.type === 'function_call' && item.name === 'show_service');
+      if (calls.length) {
+        for (const call of calls) {
+          let args = {}; try { args = JSON.parse(call.arguments); } catch {}
+          const kind = ['map', 'taxi', 'benefit'].includes(args.service) ? args.service : '';
+          suggested = kind ? {kind, place: typeof args.place === 'string' ? args.place.slice(0, 100) : ''} : null;
+          const card = document.querySelector('#voice-action'); if (card) card.innerHTML = actionCard();
+          session.channel.send(JSON.stringify({type:'conversation.item.create', item:{type:'function_call_output', call_id:call.call_id, output:JSON.stringify({shown:!!kind, message:'화면에 선택 버튼을 보여주었습니다. 실제 예약이나 신청은 완료되지 않았습니다.'})}}));
+        }
+        session.channel.send(JSON.stringify({type:'response.create'}));
+        return;
+      }
       const hasAudio = output.some(item => item.content?.some(part => part.type === 'audio' || part.type === 'output_audio'));
       if (session.playbackEnded || (!hasAudio && !session.audioStarted)) ready(session);
       else {
@@ -167,7 +186,7 @@
         if (active !== session) return;
         clearTimeout(session.timer);
         message('아람이 인사할 준비를 하고 있어요.');
-        channel.send(JSON.stringify({ type: 'session.update', session: { type: 'realtime', instructions: '당신은 아람의 AI 말동무 ' + friend + '입니다. 따뜻하고 차분한 한국어 존댓말로 어르신의 이야기를 듣고 한 번에 한 가지 질문을 하세요. 사람이나 가족인 척하지 마세요. 대화가 끝난 뒤 기억한다고 말하지 마세요.' } }));
+        channel.send(JSON.stringify({ type: 'session.update', session: { type: 'realtime', instructions: '당신은 아람의 AI 말동무 ' + friend + '입니다. 따뜻하고 차분한 한국어 존댓말로 어르신의 이야기를 듣고 한 번에 한 가지 질문을 하세요. 사람이나 가족인 척하지 마세요. 대화가 끝난 뒤 기억한다고 말하지 마세요. 배경 방송이나 다른 사람끼리의 대화에는 반응하지 마세요. 지도, 택시, 복지 화면을 요청하면 show_service로 화면에 버튼을 보여주고 누르도록 안내하세요. 지도 검색과 택시 호출, 복지 신청이 완료되었다고 말하지 마세요. 의료 지시나 확인되지 않은 실시간 정보를 사실처럼 말하지 마세요.', tools:[{type:'function',name:'show_service',description:'주민이 요청한 지도, 마중택시, 복지 안내 버튼을 보여준다. 예약이나 신청을 실행하지 않는다.',parameters:{type:'object',properties:{service:{type:'string',enum:['map','taxi','benefit']},place:{type:'string',description:'지도에서 찾을 장소. 지도 요청에만 사용.'}},required:['service'],additionalProperties:false}}] } }));
         channel.send(JSON.stringify({ type: 'response.create', response: { instructions: '한국어로 AI 말동무 ' + friend + '라고 짧게 인사하고 오늘 하루가 어땠는지 물으세요.' } }));
         session.responseTimer = setTimeout(() => ready(session), 30000);
       };
@@ -185,7 +204,11 @@
 
   document.addEventListener('click', event => {
     const choice = event.target.closest('[data-friend]');
-    if (event.target.closest('[data-standby]')) { toggleStandby(); }
+    const service = event.target.closest('[data-voice-action]')?.dataset.voiceAction;
+    if (event.target.closest('[data-listen-mode]')) { autoListen = !autoListen; if (active && !autoListen && active.phase === 'listening') { mute(active); active.channel.send(JSON.stringify({type:'input_audio_buffer.clear'})); active.phase='ready'; message('말씀하시려면 말하기를 눌러 주세요.'); } else if (active && autoListen && active.phase === 'ready') listen(active); render(); }
+    else if (service === 'taxi') { window.openAramTaxi(); }
+    else if (service === 'benefit') { go('benefit'); }
+    else if (event.target.closest('[data-standby]')) { toggleStandby(); }
     else if (event.target.closest('[data-expression]') && !active) { expression = (expression + 1) % expressions.length; render(); }
     else if (choice && !active) {
       friend = friends[Number(choice.dataset.friend)] || friends[0];

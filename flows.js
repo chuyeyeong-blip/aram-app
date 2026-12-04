@@ -3,7 +3,7 @@
   const initial = { waiting:false, conversation:[], memory:false, topic:'', story:'', local:-1, meal:false, dose:false, schedule:'', scan:false, place:'', period:'오전', lesson:0, course:'', benefit:false };
   const state = {...initial};
   const icons = {talk:'◉',news:'▤',local:'⌂',med:'✚',weather:'☀',travel:'↔',benefit:'✿',learn:'▦'};
-  const titles = {talk:'아람과 이야기',news:'AI 세상 알림장',local:'우리 동네 소식',med:'식사와 복약',weather:'농사 날씨',travel:'교통과 의료버스',benefit:'나의 복지 혜택',learn:'디지털 배움터'};
+  const titles = {talk:'아람과 이야기',news:'AI 세상 알림장',local:'우리 동네 소식',med:'식사와 복약',weather:'날씨 알려주기',travel:'교통과 의료버스',benefit:'나의 복지 혜택',learn:'디지털 배움터'};
   const tag = s => '<span class="rf-tag">'+esc(s)+'</span>';
   const btn = (label, action, primary=false) => '<button type="button" class="'+(primary?'primary':'secondary')+'" data-r="'+action+'">'+label+'</button>';
   const read = s => '<button type="button" class="secondary" data-r="read" data-say="'+esc(s)+'">소리로 듣기</button>';
@@ -124,6 +124,7 @@
     return block('디지털 배움터 · '+(i+1)+' / '+steps.length,state.course,'<div class="rf-progress" aria-hidden="true"><i style="width:'+((i+1)/3*100)+'%"></i></div><p class="rf-lead">'+steps[i]+'</p>',btn(i===2?'연습 마치기':'해봤어요, 다음 단계','next',true)+read(steps[i])+btn(i?'이전 단계':'다른 주제','prev')) ;
   }
   const pages={talk,news,local,med,weather,travel,benefit,learn};
+  window.openAramTaxi = () => { state.place = '마중택시'; state.taxiStep = ''; go('travel'); };
   window.resident=id=> pages[id]?'<article class="rf-flow">'+(id==='talk'?'':'<div class="rf-heading"><span class="rf-icon" aria-hidden="true">'+icons[id]+'</span><h1>'+titles[id]+'</h1></div>')+pages[id]()+'</article>':'';
   document.addEventListener('click',e=>{
     const el=e.target.closest('[data-r]');if(!el)return;
