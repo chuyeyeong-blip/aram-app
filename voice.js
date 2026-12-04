@@ -1,7 +1,10 @@
-﻿(() => {
+(() => {
   const localOrigin = 'http://127.0.0.1:4381';
   let active = null;
-  let status = '버튼을 누르면 아람이 인사드려요.';
+  let status = '버튼을 누르면 대화가 시작돼요.';
+  const greetingKey = 'aram-greeting-day';
+  const koreaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
+  let lastGreeting = '';
   let caption = '';
   const friends = ['서윤', '지호', '유나', '태준'];
   const expressions = [['반가움','😊'],['기쁨','😄'],['경청','🙂'],['걱정','😟'],['위로','😌'],['응원','😃'],['놀람','😮'],['궁금함','🤔'],['차분함','😌'],['고마움','🥰']];
@@ -41,6 +44,23 @@
     if (session.track) session.track.enabled = false;
   }
 
+  function send(session, event) {
+    session.channel.send(JSON.stringify(event));
+  }
+
+  function waitForResponse(session) {
+    clearTimeout(session.responseTimer);
+    session.responseTimer = setTimeout(() => {
+      if (active === session) finish('답변이 늦어져 대화를 멈췄어요. 다시 시작해 주세요.');
+    }, 45000);
+  }
+
+  function discardTurn(session, itemId) {
+    if (itemId) send(session, { type: 'conversation.item.delete', item_id: itemId });
+    session.pendingItem = null;
+    ready(session);
+  }
+
   function ready(session) {
     if (active !== session || session.phase === 'ready') return;
     clearTimeout(session.responseTimer);
@@ -65,11 +85,8 @@
       session.audio.srcObject = null;
       session.audio.remove();
     }
+    status = text;
     render();
-    showSpeak(false);
-    message(text);
-    const button = document.querySelector('[data-voice]');
-    if (button) button.textContent = '음성 대화 시작';
   }
 
   function listen(session) {
@@ -91,16 +108,33 @@
     if (active !== session) return;
     if (event.type === 'error') {
       finish('대화 연결에 문제가 생겼어요. 다시 시작해 주세요.');
-    } else if (event.type === 'conversation.item.input_audio_transcription.completed' && event.transcript?.replace(/\s/g, '').includes('이제그만')) {
-      finish('대화를 끝냈어요. 마이크가 꺼졌어요.');
     } else if (event.type === 'input_audio_buffer.speech_started' && session.phase === 'listening') {
       clearTimeout(session.listenTimer);
       message('말씀을 듣고 있어요.');
-    } else if (event.type === 'input_audio_buffer.speech_stopped' && session.phase === 'listening') {
+    } else if (['input_audio_buffer.speech_stopped', 'input_audio_buffer.committed'].includes(event.type) && session.phase === 'listening') {
       mute(session);
+      session.pendingItem = event.item_id;
+      session.phase = 'checking';
+      message('말씀을 확인하고 있어요. 마이크 입력은 잠시 쉬어요.');
+      waitForResponse(session);
+    } else if (event.type === 'input_audio_buffer.committed' && session.phase !== 'listening' && event.item_id !== session.pendingItem) {
+      send(session, { type: 'conversation.item.delete', item_id: event.item_id });
+    } else if (event.type === 'conversation.item.input_audio_transcription.failed' && session.phase === 'checking' && event.item_id === session.pendingItem) {
+      discardTurn(session, event.item_id);
+    } else if (event.type === 'conversation.item.input_audio_transcription.completed' && session.phase === 'checking' && event.item_id === session.pendingItem) {
+      const transcript = (event.transcript || '').replace(/\[[^\]]*\]|\([^)]*\)/g, '').trim();
+      if (/^이제그만(?:할게요|해주세요|해요)?[.!?]*$/.test(transcript.replace(/\s/g, ''))) {
+        finish('대화를 끝냈어요. 마이크가 꺼졌어요.');
+        return;
+      }
+      if (!/\p{L}|\p{N}/u.test(transcript) || /^(?:소음|백색\s*소음|음악|무음|박수|기침|noise|music|silence)[.!?]*$/i.test(transcript)) {
+        discardTurn(session, event.item_id);
+        return;
+      }
       session.phase = 'thinking';
-      message('말씀을 생각하고 있어요.');
-      session.responseTimer = setTimeout(() => ready(session), 30000);
+      message('답변을 생각하고 있어요.');
+      send(session, { type: 'response.create' });
+      waitForResponse(session);
     } else if (event.type === 'response.created') {
       mute(session);
       session.phase = 'thinking';
@@ -111,12 +145,24 @@
       if (element) element.textContent = '';
     } else if (event.type === 'output_audio_buffer.started') {
       session.audioStarted = true;
+      if (session.greetingDay) {
+        lastGreeting = session.greetingDay;
+        try { localStorage.setItem(greetingKey, lastGreeting); } catch {}
+        session.greetingDay = null;
+      }
       message('아람이 이야기하고 있어요.');
     } else if (event.type === 'output_audio_buffer.stopped') {
       session.playbackEnded = true;
+      session.pendingItem = null;
       ready(session);
     } else if (event.type === 'response.done') {
       const output = event.response?.output || [];
+      const ignored = output.find(item => item.type === 'function_call' && item.name === 'ignore_audio');
+      if (ignored) {
+        send(session, { type: 'conversation.item.create', item: { type: 'function_call_output', call_id: ignored.call_id, output: '{}' } });
+        discardTurn(session, session.pendingItem);
+        return;
+      }
       const calls = output.filter(item => item.type === 'function_call' && item.name === 'show_service');
       if (calls.length) {
         for (const call of calls) {
@@ -127,14 +173,14 @@
           session.channel.send(JSON.stringify({type:'conversation.item.create', item:{type:'function_call_output', call_id:call.call_id, output:JSON.stringify({shown:!!kind, message:'화면에 선택 버튼을 보여주었습니다. 실제 예약이나 신청은 완료되지 않았습니다.'})}}));
         }
         session.channel.send(JSON.stringify({type:'response.create'}));
+        waitForResponse(session);
         return;
       }
       const hasAudio = output.some(item => item.content?.some(part => part.type === 'audio' || part.type === 'output_audio'));
-      if (session.playbackEnded || (!hasAudio && !session.audioStarted)) ready(session);
-      else {
-        clearTimeout(session.responseTimer);
-        session.responseTimer = setTimeout(() => ready(session), 60000);
-      }
+      if (session.playbackEnded || (!hasAudio && !session.audioStarted)) {
+        session.pendingItem = null;
+        ready(session);
+      } else waitForResponse(session);
     } else if (event.type === 'response.output_audio_transcript.delta') {
       caption += event.delta;
       const element = document.querySelector('#voice-caption');
@@ -185,10 +231,22 @@
       channel.onopen = () => {
         if (active !== session) return;
         clearTimeout(session.timer);
+        const today = koreaDate.format(new Date());
+        try { lastGreeting = localStorage.getItem(greetingKey) || lastGreeting; } catch {}
+        if (lastGreeting === today) {
+          ready(session);
+          return;
+        }
+        session.greetingDay = today;
         message('아람이 인사할 준비를 하고 있어요.');
-        channel.send(JSON.stringify({ type: 'session.update', session: { type: 'realtime', instructions: '당신은 아람의 AI 말동무 ' + friend + '입니다. 따뜻하고 차분한 한국어 존댓말로 어르신의 이야기를 듣고 한 번에 한 가지 질문을 하세요. 사람이나 가족인 척하지 마세요. 대화가 끝난 뒤 기억한다고 말하지 마세요. 배경 방송이나 다른 사람끼리의 대화에는 반응하지 마세요. 지도, 택시, 복지 화면을 요청하면 show_service로 화면에 버튼을 보여주고 누르도록 안내하세요. 지도 검색과 택시 호출, 복지 신청이 완료되었다고 말하지 마세요. 의료 지시나 확인되지 않은 실시간 정보를 사실처럼 말하지 마세요.', tools:[{type:'function',name:'show_service',description:'주민이 요청한 지도, 마중택시, 복지 안내 버튼을 보여준다. 예약이나 신청을 실행하지 않는다.',parameters:{type:'object',properties:{service:{type:'string',enum:['map','taxi','benefit']},place:{type:'string',description:'지도에서 찾을 장소. 지도 요청에만 사용.'}},required:['service'],additionalProperties:false}}] } }));
-        channel.send(JSON.stringify({ type: 'response.create', response: { instructions: '한국어로 AI 말동무 ' + friend + '라고 짧게 인사하고 오늘 하루가 어땠는지 물으세요.' } }));
-        session.responseTimer = setTimeout(() => ready(session), 30000);
+        send(session, {
+          type: 'response.create',
+          response: {
+            tool_choice: 'none',
+            instructions: '아래 인사만 표준 한국어 존댓말로 또렷하게 읽으세요. “안녕하세요. 저는 ' + friend + '입니다. 오늘은 어떤 이야기를 나눌까요?”'
+          }
+        });
+        waitForResponse(session);
       };
       channel.onclose = () => { if (active === session) finish('음성 연결이 끝났어요.'); };
       channel.onmessage = event => { try { handleEvent(session, JSON.parse(event.data)); } catch { finish('대화 연결에 문제가 생겼어요. 다시 시작해 주세요.'); } };
