@@ -3,8 +3,13 @@
   let active = null;
   let status = '버튼을 누르면 아람이 인사드려요.';
   let caption = '';
+  const friends = ['서윤', '지호', '유나', '태준'];
+  const expressions = [['반가움','😊'],['기쁨','😄'],['경청','🙂'],['걱정','😟'],['위로','😌'],['응원','😃'],['놀람','😮'],['궁금함','🤔'],['차분함','😌'],['고마움','🥰']];
+  let friend = '서윤';
+  let expression = 0;
+  try { const saved = localStorage.getItem('aram-friend'); if (friends.includes(saved)) friend = saved; } catch {}
 
-  window.voicePanel = () => '<section class="panel rf-card"><div class="eyebrow">실시간 AI 음성 말동무</div><h2>아람과 이야기해요</h2><p>아람이 인사한 뒤 말하기 버튼을 누르고 편하게 말씀해 주세요. 대화 음성은 OpenAI에 전달돼요.</p><p role="status" id="voice-state">' + esc(status) + '</p>' +
+  window.voicePanel = () => '<section class="panel rf-card"><div class="eyebrow">내 AI 친구</div><h2>함께 이야기할 친구를 골라요</h2><div class="friend-grid">' + friends.map((name, i) => '<button data-friend="' + i + '" aria-pressed="' + (name === friend) + '" ' + (active ? 'disabled' : '') + '><span aria-hidden="true">' + ['😊','🙂','🌼','🌿'][i] + '</span>' + name + '</button>').join('') + '</div><p>친구의 이름을 선택하고 대화를 시작해요. 친구들은 같은 AI 음성을 사용해요.</p><div class="friend-expression"><span aria-hidden="true">'+expressions[expression][1]+'</span><strong>'+expressions[expression][0]+' 표정</strong><button data-expression>다른 표정 보기</button></div><p class="rf-muted">표정은 예시이며 대화 내용을 자동 분석하지 않아요.</p></section><section class="panel rf-card"><div class="eyebrow">실시간 AI 음성 말동무</div><h2>' + esc(friend) + '와 이야기해요</h2><p>인사한 뒤 말하기 버튼을 누르고 편하게 말씀해 주세요. 대화 음성은 OpenAI에 전달돼요.</p><p role="status" id="voice-state">' + esc(status) + '</p>' +
     (location.protocol === 'file:' ? '<a class="primary" href="' + localOrigin + '/#talk">음성 대화 화면 열기</a>' : '<div class="actions"><button class="primary" data-speak ' + (active?.phase === 'ready' ? '' : 'hidden') + '>말하기</button><button class="secondary" data-voice>' + (active ? '대화 끝내기' : '음성 대화 시작') + '</button></div>') +
     '<p id="voice-caption">' + esc(caption) + '</p></section>';
 
@@ -152,7 +157,8 @@
         if (active !== session) return;
         clearTimeout(session.timer);
         message('아람이 인사할 준비를 하고 있어요.');
-        channel.send(JSON.stringify({ type: 'response.create', response: { instructions: '한국어로 AI 말동무 아람이라고 짧게 인사하고 오늘 하루가 어땠는지 물으세요.' } }));
+        channel.send(JSON.stringify({ type: 'session.update', session: { type: 'realtime', instructions: '당신은 아람의 AI 말동무 ' + friend + '입니다. 따뜻하고 차분한 한국어 존댓말로 어르신의 이야기를 듣고 한 번에 한 가지 질문을 하세요. 사람이나 가족인 척하지 마세요. 대화가 끝난 뒤 기억한다고 말하지 마세요.' } }));
+        channel.send(JSON.stringify({ type: 'response.create', response: { instructions: '한국어로 AI 말동무 ' + friend + '라고 짧게 인사하고 오늘 하루가 어땠는지 물으세요.' } }));
         session.responseTimer = setTimeout(() => ready(session), 30000);
       };
       channel.onclose = () => { if (active === session) finish('음성 연결이 끝났어요.'); };
@@ -168,9 +174,14 @@
   }
 
   document.addEventListener('click', event => {
-    if (event.target.closest('[data-page="talk"]') && location.hash !== '#talk') {
+    const choice = event.target.closest('[data-friend]');
+    if (event.target.closest('[data-expression]') && !active) { expression = (expression + 1) % expressions.length; render(); }
+    else if (choice && !active) {
+      friend = friends[Number(choice.dataset.friend)] || friends[0];
+      try { localStorage.setItem('aram-friend', friend); } catch {}
+      render();
+    } else if (event.target.closest('[data-page="talk"]') && location.hash !== '#talk') {
       go('talk');
-      if (!active) start();
     } else if (event.target.closest('[data-speak]')) {
       if (active) listen(active);
     } else if (event.target.closest('[data-voice]')) {

@@ -80,6 +80,7 @@
     return block('마중택시 · 호출 체험', '어디까지 가시나요?', '<p>가고 싶은 장소나 주소를 입력해 주세요.</p><div class="rf-note"><label for="taxi-destination">도착 장소</label><input id="taxi-destination" maxlength="100" value="' + destination + '" placeholder="예: 아산시 보건소" autocomplete="off"></div><p class="rf-muted">목적지를 확인한 다음 호출을 체험합니다.</p>', btn('목적지 확인', 'taxiConfirm', true) + btn('다른 교통수단 보기', 'taxiBack'));
   }
   function travel(){
+    if (state.travelPlan) return block('방문 준비표 · 체험', '어디서 출발하시나요?', '<p>가는 길과 돌아오는 길을 함께 확인해요.</p><div class="rf-note"><label for="plan-village">출발 마을</label><select id="plan-village"><option value="송악면 강당리" '+(state.planVillage==='송악면 강당리'?'selected':'')+'>송악면 강당리</option><option value="도고면 기곡1리" '+(state.planVillage==='도고면 기곡1리'?'selected':'')+'>도고면 기곡1리</option></select><label for="plan-destination">갈 곳</label><input id="plan-destination" value="'+esc(state.planDestination||'')+'" placeholder="예: 보건소"><label for="plan-time">방문 희망 시간</label><input id="plan-time" value="'+esc(state.planTime||'')+'" placeholder="예: 월요일 오전 10시"><label for="plan-return">돌아올 희망 시간</label><input id="plan-return" value="'+esc(state.planReturn||'')+'" placeholder="예: 오후 2시"><label for="plan-walk">걸을 수 있는 정도</label><select id="plan-walk"><option>가까운 거리만 걸을 수 있어요</option><option '+(state.planWalk==='도움 없이 걸을 수 있어요'?'selected':'')+'>도움 없이 걸을 수 있어요</option><option '+(state.planWalk==='이동할 때 도움이 필요해요'?'selected':'')+'>이동할 때 도움이 필요해요</option></select></div><p class="rf-muted">운행과 귀가편은 확인이 필요해요. 실제 예약은 되지 않아요.</p>',btn('준비표 만들기','planMake',true)+btn('교통 안내로','planBack'))+(state.planReady?block('문의 준비','이렇게 물어보세요','<p>'+esc(state.planVillage)+'에서 '+esc(state.planDestination)+'에 '+esc(state.planTime)+'에 가고, '+esc(state.planReturn)+'에 돌아오고 싶어요. '+esc(state.planWalk)+'. 이용 가능한 차편이 있나요?</p><p>송악면 041-537-3611 · 도고면 041-537-3691</p><a href="tel:'+(state.planVillage==='도고면 기곡1리'?'0415373691':'0415373611')+'">행정복지센터에 전화하기</a> · <a href="https://www.asan.go.kr/main/upload_data/m_ebook/o0xuk1yb.pdf" target="_blank" rel="noopener">2025년 마중택시 시범운행 공지</a>',btn('준비표 내려받기','planDownload')):'');
     if (state.place === '마중택시') return taxi();
     const trips=[
       ['보건소 가는 시내버스','마을회관 앞에서 타고 보건소 앞에서 내려요.','오전 9시 20분','마을회관 앞 → 보건소 앞'],
@@ -89,7 +90,7 @@
     ];
     const v=trips[places.indexOf(state.place)];
     return block('아산시 송악면 · 이동 안내','어디로 가고 싶으세요?', '<p>말할 목적지나 이용할 서비스를 골라 보세요.</p>'+choices(places,state.place,'place'))+
-    (v?block('경로와 일정 · 예시',v[0],'<p>'+v[1]+'</p>'+row('시간',v[2])+row('장소',v[3])+'<p class="rf-muted">화면 체험용 정보입니다. 실제 운행은 기관에 확인하세요.</p>',read(v.join('. '))+btn('담당자에게 문의','care')):'');
+    (v?block('경로와 일정 · 예시',v[0],'<p>'+v[1]+'</p>'+row('시간',v[2])+row('장소',v[3])+'<p class="rf-muted">화면 체험용 정보입니다. 실제 운행은 기관에 확인하세요.</p>',read(v.join('. '))+btn('담당자에게 문의','care')):'')+block('출발과 귀가','방문 준비표 만들기','<p>출발 마을과 돌아올 시간을 적고 차편을 문의해요.</p>',btn('방문 준비표 열기','planOpen',true));
   }
   let welfareItems = null, welfareError = '', welfareLoading = false;
   async function loadWelfare() {
@@ -160,6 +161,18 @@
     if(key==='taxiRequest')state.taxiStep='requested';
     if(key==='taxiEdit')state.taxiStep='';
     if(key==='taxiBack'){state.place='';state.taxiStep='';}
+    if(key==='planOpen')state.travelPlan=true;
+    if(key==='planBack')state.travelPlan=false;
+    if(key==='planMake'){
+      const get=id=>document.getElementById(id).value.trim();
+      state.planVillage=get('plan-village');state.planDestination=get('plan-destination');state.planTime=get('plan-time');state.planReturn=get('plan-return');state.planWalk=get('plan-walk');
+      if(!state.planDestination||!state.planTime||!state.planReturn){const input=document.getElementById(!state.planDestination?'plan-destination':!state.planTime?'plan-time':'plan-return');input.setCustomValidity('이 항목을 입력해 주세요.');input.reportValidity();input.oninput=()=>input.setCustomValidity('');return}
+      state.planReady=true;
+    }
+    if(key==='planDownload'){
+      const text='아람 방문 준비표\n출발: '+state.planVillage+'\n목적지: '+state.planDestination+'\n방문: '+state.planTime+'\n귀가: '+state.planReturn+'\n이동: '+state.planWalk+'\n차편과 귀가편은 담당 기관에 확인해 주세요.';
+      const url=URL.createObjectURL(new Blob(['\ufeff',text],{type:'text/plain;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='아람-방문준비표.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
+    }
     if(key==='benefit')state.benefit=!state.benefit;
     if(/^course\d+$/.test(key)){state.course=Object.keys(courses)[Number(key.slice(6))];state.lesson=0}
     if(key==='next')state.lesson++;
