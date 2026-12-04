@@ -25,7 +25,7 @@
         '<div class="live-voice-indicator">' + icon('mic') + '</div><p role="status" id="voice-state">' + esc(status) + '</p>' +
         '<p class="standby-help">친구를 부르거나 질문해 보세요. “대화를 그만할게요”라고 하면 대화가 끝나요.</p>' +
         '<button class="secondary live-voice-action" data-play-audio ' + (active.playbackBlocked ? '' : 'hidden') + '>소리 켜기</button>' +
-        '<button class="secondary live-voice-action" data-voice>대화 끝내기</button>' +
+        '<button class="secondary live-voice-action" data-stop-voice>대화 끝내기</button>' +
         '<p id="voice-caption">' + esc(caption) + '</p><div id="voice-action">' + actionCard() + '</div></section>';
     }
     return '<section class="companion"><div class="eyebrow">나의 AI 친구</div><h2>오늘은 누구와 이야기할까요?</h2>' +
@@ -78,6 +78,7 @@
 
   function isStopCommand(text) {
     const phrase = withoutCall(text).replace(/[\s,.!?。！？]/g, '');
+    if (['대화끝내기', '대화종료', '마이크꺼주세요', '듣기중지'].includes(phrase)) return true;
     return /^(?:그럼)?(?:(?:오늘은|이제))?(?:(?:대화|통화)(?:를|는)?)?(?:여기까지(?:할[게께](?:요)?|하겠습니다|할까요)?|이만(?:할[게께](?:요)?|하겠습니다)|그만(?:할[게께](?:요)?|하겠습니다|해주세요|해요)?|끝낼[게께](?:요)?|끝내주세요|종료할[게께](?:요)?|종료해주세요)$/.test(phrase);
   }
 
@@ -115,7 +116,7 @@
     const decision = (response.output || []).flatMap(item => item.content || [])
       .map(part => part.text || '').join('').trim();
     if (response.status === 'completed' && decision === 'STOP') {
-      finish('대화를 끝냈어요. 마이크가 꺼졌어요.');
+      endConversation();
     } else if (response.status === 'completed' && decision === 'ANSWER') {
       session.phase = 'thinking';
       message('답변을 생각하고 있어요.');
@@ -184,18 +185,26 @@
     const session = active;
     active = null;
     if (session) {
+      mute(session);
       clearTimeout(session.timer);
       clearTimeout(session.responseTimer);
       clearTimeout(session.playoutTimer);
       session.cancel.abort();
       session.stream?.getTracks().forEach(track => track.stop());
-      session.pc?.close();
       session.audio.pause();
       session.audio.srcObject = null;
       session.audio.remove();
+      session.channel?.close();
+      session.pc?.close();
     }
     status = text;
     render();
+  }
+
+  function endConversation() {
+    if (!active) return;
+    stopStandby();
+    finish('대화를 끝냈어요. 마이크가 꺼졌어요.');
   }
 
   async function handleEvent(session, event) {
@@ -226,7 +235,7 @@
     } else if (event.type === 'conversation.item.input_audio_transcription.completed' && session.phase === 'checking' && event.item_id === session.pendingItem) {
       const transcript = (event.transcript || '').replace(/\[[^\]]*\]|\([^)]*\)/g, '').trim();
       if (isStopCommand(transcript)) {
-        finish('대화를 끝냈어요. 마이크가 꺼졌어요.');
+        endConversation();
         return;
       }
       if (!/\p{L}|\p{N}/u.test(transcript) || /^(?:소음|백색\s*소음|음악|무음|박수|기침|noise|music|silence)[.!?]*$/i.test(transcript)) {
@@ -302,6 +311,7 @@
   }
 
   async function start() {
+    if (active) return;
     stopStandby();
     const session = { cancel: new AbortController(), audio: new Audio(), phase: 'connecting' };
     active = session;
@@ -312,6 +322,7 @@
     try {
       const response = await fetch('/api/ready', { signal: session.cancel.signal });
       if (!response.ok || !(await response.json()).ready) throw Error('음성 서비스 설정을 확인해 주세요.');
+      if (active !== session) return;
       if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) throw Error('마이크를 지원하는 브라우저에서 열어 주세요.');
       message('마이크 사용을 허용해 주세요.');
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -360,9 +371,11 @@
       };
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
+      if (active !== session) return;
       const result = await fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/sdp', 'X-Aram-Friend': ids[friends.indexOf(friend)] }, body: offer.sdp, signal: session.cancel.signal });
       if (!result.ok) throw Error(await result.text());
-      await pc.setRemoteDescription({ type: 'answer', sdp: await result.text() });
+      const answer = await result.text();
+      if (active === session) await pc.setRemoteDescription({ type: 'answer', sdp: answer });
     } catch (error) {
       if (active === session) finish(error.name === 'NotAllowedError' ? '마이크 권한을 허용한 뒤 다시 시작해 주세요.' : error.name === 'NotFoundError' ? '마이크를 연결한 뒤 다시 시작해 주세요.' : error.message);
     }
@@ -390,9 +403,10 @@
       render();
     } else if (event.target.closest('[data-page="talk"]') && location.hash !== '#talk') {
       go('talk');
+    } else if (event.target.closest('[data-stop-voice]')) {
+      endConversation();
     } else if (event.target.closest('[data-voice]')) {
-      if (active) finish('대화를 끝냈어요. 마이크가 꺼졌어요.');
-      else start();
+      start();
     }
   });
 

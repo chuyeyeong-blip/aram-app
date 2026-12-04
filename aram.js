@@ -18,9 +18,6 @@ function render(){
   const tab=['home','talk','care'].includes(id)?id:'menu';
   const tabs=[['home','home','홈'],['talk','talk','말동무'],['care','care','돌봄'],['menu','grid','전체']];
   document.querySelector('#rail').innerHTML=tabs.map(([key,symbol,label])=>'<button data-page="'+key+'" '+(tab===key?'class="sel" aria-current="true"':'')+'>'+icon(symbol)+'<span>'+label+'</span></button>').join('');
-  const font=document.querySelector('#fontsize');
-  font.textContent=enlarged?'가− 기본 글씨':'가+ 큰 글씨';
-  font.setAttribute('aria-pressed',String(enlarged));
   const title=id==='menu'?'전체 서비스':id==='home'?'오늘의 아람':features[id][0];
   let content;
   if(id==='home')content=home();
@@ -29,7 +26,16 @@ function render(){
   document.querySelector('#main').innerHTML='<div class="page">'+content+'</div>';
   document.title=title+' · 아람'
 }
-document.addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(b)go(b.dataset.page);if(e.target.closest('#fontsize')){enlarged=!enlarged;document.documentElement.style.fontSize=enlarged?'125%':'100%';render();document.querySelector('#fontsize').focus()}});
+document.addEventListener('click', event => {
+  const page = event.target.closest('[data-page]');
+  if (page) go(page.dataset.page);
+  const font = event.target.closest('#fontsize');
+  if (!font) return;
+  enlarged = !enlarged;
+  document.documentElement.classList.toggle('large-text', enlarged);
+  font.textContent = enlarged ? '가− 기본 글씨' : '가+ 큰 글씨';
+  font.setAttribute('aria-pressed', String(enlarged));
+});
 window.addEventListener('hashchange',()=>{window.speechSynthesis?.cancel();document.querySelector('#speech-status').textContent='';render();document.querySelector('#main').scrollTop=0;document.querySelector('#main').focus({preventScroll:true})});render();
 
 

@@ -40,3 +40,17 @@ main{min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;padding:6px
 .live-voice #voice-state{font-weight:700;font-size:1.25rem;min-height:2em}
 .live-voice-action{width:100%;margin-top:12px}
 .live-voice #voice-caption:not(:empty){padding:14px;margin-top:16px;text-align:left;background:#f5e6da;border-radius:12px}
+
+:root.large-text {font-size:125%}
+.large-text #main {
+  word-break:keep-all;
+  overflow-wrap:anywhere;
+}
+.large-text #main :is(h1,h2,h3,button,.primary,.secondary) {text-wrap:balance}
+.large-text #main :is(p,blockquote,.standby-note,.rf-item span,.welfare-link small) {
+  text-wrap:pretty;
+  line-height:1.65;
+}
+.large-text #main :is(.rf-heading h1,.entry>span,.svc>span,.welfare-link>span:nth-child(2)) {
+  min-width:0;
+}
