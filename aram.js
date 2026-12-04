@@ -24,7 +24,7 @@ function render(){
   let content;
   if(id==='home')content=home();
   else if(id==='menu')content='<div class="heading"><h1>전체 서비스</h1></div><div class="services">'+Object.keys(features).map(svc).join('')+'</div>';
-  else content='<div class="detail">'+(['care','status','admin'].includes(id)?'<h1>'+title+'</h1>'+carePage(id):resident(id))+'</div>';
+  else content='<div class="detail">'+(['care','status','admin'].includes(id)?(id==='care'?'<h1>'+title+'</h1>':'')+carePage(id):resident(id))+'</div>';
   document.querySelector('#main').innerHTML='<div class="page">'+content+'</div>';
   document.title=title+' · 아람'
 }

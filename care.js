@@ -15,6 +15,8 @@
   let feedback = "";
   let records = [];
   let selectedRecord = null;
+  let statusTab = 'daily';
+  let adminTab = 'requests';
   let notices = [];
   const storageKey = "aram-care-demo-v1";
   try {
@@ -45,21 +47,25 @@
     return panel("어떤 도움이 필요하세요?", `<p>실제 상담이 필요하면 전화로 연결할 수 있어요.</p><div class="welfare-links"><a class="welfare-link" href="tel:129"><span class="welfare-icon green">☎</span><span><strong>129 복지 상담</strong><small>보건복지상담센터</small></span><span aria-hidden="true">›</span></a><a class="welfare-link" href="tel:0415373613"><span class="welfare-icon gold">⌂</span><span><strong>송악면 복지 담당자</strong><small>노인복지·보건복지 상담</small></span><span aria-hidden="true">›</span></a></div><p class="rf-muted">아래는 담당자 연결을 살펴보는 체험이에요.</p>${choices(topics.map(t => t.name),topicIndex,"topic")}<blockquote>“${topic.words}”</blockquote><p>연결할 곳 · 송악면 ${topic.team}</p><div class="actions">${button("전달할 내용 확인","review",true)}${history}</div>`, "개인 돌봄 상담");
   }
   function status() {
-    if (!records.length) return panel("아직 보낸 요청이 없어요", button("도움 요청 시작","care",true), "내 요청");
-    return records.slice().reverse().map(r => {
+    const tabs = `<div class="care-tabs"><button data-c="statusTab:daily" aria-pressed="${statusTab === 'daily'}">일상 상담</button><button data-c="statusTab:urgent" aria-pressed="${statusTab === 'urgent'}">긴급 연락</button></div>`;
+    if (statusTab === 'urgent') return `<p class="eyebrow">나의 돌봄 요청</p><h2>어디에 도움을 청할까요?</h2>${tabs}${panel('긴급 연락', '<p>긴급 상황에서는 119에 전화해 주세요.</p><a class="primary care-link" href="tel:119">119 전화하기</a>')}`;
+    const intro = `<p class="eyebrow">나의 돌봄 요청</p><h2>어디에 도움을 청할까요?</h2>${tabs}`;
+    if (!records.length) return intro + panel("아직 보낸 요청이 없어요", `<p>도움이 필요한 내용을 선택해 보세요.</p>${button("도움 요청 시작","care",true)}`, "내 요청") + '<button class="care-text-link" data-c="admin">담당자 화면으로 보기 →</button>';
+    return intro + records.slice().reverse().map(r => {
       const topic = topics[r.topic];
-      const text = r.stage === "answered" ? topic.answer : r.stage === "reviewing" ? "담당자가 내용을 살펴보고 있어요." : "담당자의 확인을 기다리고 있어요.";
-      return panel(topic.name, `<p>“${topic.words}”</p><p><strong>${topic.team}</strong><br>${text}</p><div class="actions">${button("안내 다시 듣기","listen:"+r.id)}${button("다른 도움 요청","care")}</div>`, "내 요청 · "+stageNames[r.stage]);
-    }).join("");
+      const text = r.stage === "answered" ? (r.answer || topic.answer) : r.stage === "reviewing" ? "담당자가 내용을 확인하고 답변을 준비하고 있어요." : "담당자의 확인을 기다리고 있어요.";
+      return panel(r.stage === 'answered' ? '담당자 답변' : '담당자 접수', `<p class="rf-muted">송악면 ${topic.team} · 체험</p><p>${esc(text)}</p><div class="actions">${button("안내 다시 듣기","listen:"+r.id)}${button("다른 도움 요청","care")}</div>`, stageNames[r.stage]);
+    }).join("") + '<button class="care-text-link" data-c="admin">담당자 화면으로 보기 →</button>';
   }
   function admin() {
     const pending = records.filter(r => r.stage !== "answered").length;
     const queue = records.length ? records.slice().reverse().map(r => {
       const t = topics[r.topic];
       const detail = r.id === selectedRecord;
-      return panel(t.name, `<p><strong>순자님</strong> · 송악면 · ${t.team}</p>${detail ? `<p><strong>동의받은 요청 요약</strong><br>${t.words}</p>${r.stage === "answered" ? `<p><strong>등록된 답변</strong><br>${t.answer}</p>` : `<p><strong>등록할 예시 답변</strong><br>${t.answer}</p>${button("답변 등록하고 주민에게 알림","reply:"+r.id,true)}`}` : button("요청 자세히 보기","open:"+r.id)}`,stageNames[r.stage]);
+      return panel('담당자 접수', `<p class="rf-muted">송악면 주민 · 전화 회신 희망 · 체험</p>${detail ? `<hr><p><strong>어르신이 전달에 동의한 내용</strong><br>“${esc(t.words)}”</p><hr><p><strong>분류 · ${esc(t.name)}</strong><br>${esc(t.words)}</p>${r.stage === "answered" ? `<p><strong>등록된 답변</strong><br>${esc(r.answer || t.answer)}</p>` : `<label class="care-label" for="care-answer-${r.id}">주민에게 보낼 답변</label><textarea id="care-answer-${r.id}" rows="4" maxlength="500">${esc(r.draft || t.answer)}</textarea>${button("답변 확인하고 등록","reply:"+r.id,true)}`}` : button("요청 자세히 보기","open:"+r.id)}`,stageNames[r.stage]);
     }).join("") : panel("새 요청을 기다리고 있어요", `<p>주민 화면에서 전달에 동의한 예시가 여기에 나타나요.</p>${button("주민 화면에서 요청 체험","care")}`);
-    return `<p>담당자 체험 화면 · 처리할 요청 <strong>${pending}건</strong></p>${queue}${panel("동네 소식 등록", `<p>주민의 ‘우리 동네 소식’에 표시할 예시 공지를 골라 주세요.</p>${choices(["생활 상담의 날","건강 교실"],activeNotice,"notice")}<blockquote>${announcements[activeNotice]}</blockquote><div class="actions">${notices.includes(announcements[activeNotice]) ? button("주민 화면에서 공지 보기","local",true) : button("예시 공지 등록","publish",true)}</div>`, "기관 소식")}${feedback ? `<p role="status">${feedback}</p>` : ""}<div class="actions">${button("주민의 요청 현황 보기","status")}</div>`;
+    const noticesPanel = panel("동네 소식 등록", `<p>주민의 ‘우리 동네 소식’에 표시할 예시 공지를 골라 주세요.</p>${choices(["생활 상담의 날","건강 교실"],activeNotice,"notice")}<blockquote>${announcements[activeNotice]}</blockquote><div class="actions">${notices.includes(announcements[activeNotice]) ? button("주민 화면에서 공지 보기","local",true) : button("예시 공지 등록","publish",true)}</div>`, "기관 소식");
+    return `<p class="eyebrow">공공 담당자 · 체험용</p><h2>마을의 요청을 확인해요</h2><div class="care-tabs"><button data-c="adminTab:requests" aria-pressed="${adminTab === 'requests'}">돌봄 요청</button><button data-c="adminTab:notices" aria-pressed="${adminTab === 'notices'}">마을 공지</button></div>${adminTab === 'requests' ? `<p>처리할 요청 <strong>${pending}건</strong></p>${queue}` : noticesPanel}${feedback ? `<p role="status">${feedback}</p>` : ""}<button class="care-text-link" data-c="status">주민의 돌봄 화면 보기 →</button>`;
   }
   window.carePage = id => id === "admin" ? admin() : id === "status" ? status() : care();
   document.addEventListener("click", event => {
@@ -69,12 +75,14 @@
     const n = Number(value);
     const r = records.find(item => item.id === n);
     feedback = "";
-    if (["care","status","local"].includes(act)) {
+    if (["care","status","local","admin"].includes(act)) {
       reviewing = false;
       go(act);
       return;
     }
     if (act === "topic") topicIndex = n;
+    if (act === "statusTab") statusTab = value;
+    if (act === "adminTab") adminTab = value;
     if (act === "review") reviewing = true;
     if (act === "edit") reviewing = false;
     if (act === "send" && reviewing) {
@@ -89,11 +97,14 @@
       if (r.stage === "received") r.stage = "reviewing";
     }
     if (act === "reply" && r && r.stage === "reviewing") {
+      const input = document.getElementById('care-answer-' + r.id);
+      if (!input.value.trim()) { input.setCustomValidity('답변을 입력해 주세요.'); input.reportValidity(); input.oninput = () => input.setCustomValidity(''); return; }
+      r.answer = input.value.trim();
       r.stage = "answered";
       feedback = "답변을 등록했어요. 주민 화면에서 답변을 읽거나 들을 수 있어요.";
     }
     if (act === "listen" && r) {
-      speak(stageNames[r.stage] + ". " + (r.stage === "answered" ? topics[r.topic].answer : "송악면 " + topics[r.topic].team + "에게 전달했어요."));
+      speak(stageNames[r.stage] + ". " + (r.stage === "answered" ? (r.answer || topics[r.topic].answer) : "체험용 요청이에요."));
       return;
     }
     if (act === "notice") activeNotice = n;
