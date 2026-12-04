@@ -110,7 +110,7 @@
       type: 'response.create',
       response: {
         tool_choice: 'none',
-        instructions: '아래 인사만 표준 한국어 존댓말로 또렷하게 읽으세요. “안녕하세요. 저는 ' + friend + '입니다. 오늘은 어떤 이야기를 나눌까요?”'
+        instructions: '아래 인사만 표준 한국어 존댓말로 또렷하게 읽으세요. 문장 사이에 잠깐 쉬고 끝말을 분명히 발음하세요. “안녕하세요. 저는 ' + friend + '입니다. 오늘은 어떤 이야기를 나눌까요?”'
       }
     });
     waitForResponse(session);
@@ -130,6 +130,7 @@
     if (session) {
       clearTimeout(session.timer);
       clearTimeout(session.responseTimer);
+      clearTimeout(session.playoutTimer);
       session.cancel.abort();
       session.stream?.getTracks().forEach(track => track.stop());
       session.pc?.close();
@@ -178,6 +179,7 @@
       waitForResponse(session);
     } else if (event.type === 'response.created') {
       mute(session);
+      clearTimeout(session.playoutTimer);
       session.phase = 'thinking';
       session.responseId = event.response?.id;
       session.audioStarted = false;
@@ -196,9 +198,12 @@
       message(session.playbackBlocked ? '소리 켜기를 눌러 주세요.' : friend + ' 님이 이야기하고 있어요.');
     } else if (event.type === 'output_audio_buffer.stopped') {
       if (session.phase === 'tool' || (event.response_id && event.response_id !== session.responseId)) return;
+      if (session.playbackEnded) return;
       session.playbackEnded = true;
       session.pendingItem = null;
-      ready(session);
+      clearTimeout(session.responseTimer);
+      // Leave room for the last audio packets still in the browser's playback buffer.
+      session.playoutTimer = setTimeout(() => ready(session), 350);
     } else if (event.type === 'response.done') {
       const output = event.response?.output || [];
       const ignored = output.find(item => item.type === 'function_call' && item.name === 'ignore_audio');
@@ -220,14 +225,15 @@
           if (call.name === 'get_local_weather') weatherResults.push(result.speech);
         }
         const instructions = weatherResults.length && calls.every(call => call.name === 'get_local_weather')
-          ? '다음 날씨 안내를 한국어 존댓말로 그대로 읽으세요. 인사나 질문은 생략하세요. ' + weatherResults.join(' ')
+          ? '다음 날씨 안내를 표준 한국어 존댓말로 그대로 읽으세요. 지명과 기온을 또렷하게 읽고, 마침표에서 잠깐 쉬세요. 인사나 질문은 생략하세요. ' + weatherResults.join(' ')
           : '도구의 결과만 사용해 쉬운 한국어 존댓말로 짧게 안내하세요.';
         send(session, { type: 'response.create', response: { tool_choice: 'none', instructions } });
         waitForResponse(session);
         return;
       }
       const hasAudio = output.some(item => item.content?.some(part => part.type === 'audio' || part.type === 'output_audio'));
-      if (session.playbackEnded || (!hasAudio && !session.audioStarted)) {
+      if (session.playbackEnded) return;
+      if (!hasAudio && !session.audioStarted) {
         session.pendingItem = null;
         ready(session);
       } else waitForResponse(session);
