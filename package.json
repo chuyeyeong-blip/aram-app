@@ -1,1 +1,1 @@
-﻿{"type":"module","engines":{"node":"22.x"},"scripts":{"build":"node build.mjs"}}
+{"type":"module","engines":{"node":"22.x"},"scripts":{"build":"node build.mjs"}}
