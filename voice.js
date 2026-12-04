@@ -61,6 +61,27 @@
     ready(session);
   }
 
+  function openConversation(session) {
+    clearTimeout(session.timer);
+    const today = koreaDate.format(new Date());
+    try { lastGreeting = localStorage.getItem(greetingKey) || lastGreeting; } catch {}
+    if (lastGreeting === today) {
+      ready(session);
+      return;
+    }
+    session.phase = 'thinking';
+    session.greetingDay = today;
+    message('아람이 인사할 준비를 하고 있어요.');
+    send(session, {
+      type: 'response.create',
+      response: {
+        tool_choice: 'none',
+        instructions: '아래 인사만 표준 한국어 존댓말로 또렷하게 읽으세요. “안녕하세요. 저는 ' + friend + '입니다. 오늘은 어떤 이야기를 나눌까요?”'
+      }
+    });
+    waitForResponse(session);
+  }
+
   function ready(session) {
     if (active !== session || session.phase === 'ready') return;
     clearTimeout(session.responseTimer);
@@ -108,6 +129,10 @@
     if (active !== session) return;
     if (event.type === 'error') {
       finish('대화 연결에 문제가 생겼어요. 다시 시작해 주세요.');
+    } else if (event.type === 'session.updated' && session.phase === 'configuring') {
+      if (event.session?.audio?.input?.turn_detection?.create_response === false) {
+        openConversation(session);
+      }
     } else if (event.type === 'input_audio_buffer.speech_started' && session.phase === 'listening') {
       clearTimeout(session.listenTimer);
       message('말씀을 듣고 있어요.');
@@ -230,23 +255,15 @@
       const channel = session.channel = pc.createDataChannel('oai-events');
       channel.onopen = () => {
         if (active !== session) return;
-        clearTimeout(session.timer);
-        const today = koreaDate.format(new Date());
-        try { lastGreeting = localStorage.getItem(greetingKey) || lastGreeting; } catch {}
-        if (lastGreeting === today) {
-          ready(session);
-          return;
-        }
-        session.greetingDay = today;
-        message('아람이 인사할 준비를 하고 있어요.');
+        session.phase = 'configuring';
         send(session, {
-          type: 'response.create',
-          response: {
-            tool_choice: 'none',
-            instructions: '아래 인사만 표준 한국어 존댓말로 또렷하게 읽으세요. “안녕하세요. 저는 ' + friend + '입니다. 오늘은 어떤 이야기를 나눌까요?”'
-          }
+          type: 'session.update',
+          session: { type: 'realtime', audio: { input: {
+            noise_reduction: { type: 'near_field' },
+            transcription: { model: 'gpt-4o-mini-transcribe', language: 'ko' },
+            turn_detection: { type: 'semantic_vad', eagerness: 'low', interrupt_response: false, create_response: false }
+          } } }
         });
-        waitForResponse(session);
       };
       channel.onclose = () => { if (active === session) finish('음성 연결이 끝났어요.'); };
       channel.onmessage = event => { try { handleEvent(session, JSON.parse(event.data)); } catch { finish('대화 연결에 문제가 생겼어요. 다시 시작해 주세요.'); } };
