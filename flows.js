@@ -49,10 +49,29 @@
       block('약봉투 확인','내 복약 일정',scan,state.scan?btn('내용 확인하고 등록','schedule',true)+btn('취소','unscan'):btn(state.schedule?'복약 일정 수정':'예시 약봉투 읽기','scan',true))+
       (state.schedule?block('음성 안내 예시','등록한 지침 다시 듣기','<p>순자님, 등록한 복용 방법은 ‘'+esc(state.schedule)+'’예요.</p>',read('순자님, 등록한 복용 방법은 '+state.schedule+'예요.')):'');
   }
+  let weatherData = null, weatherLoading = false, weatherError = '';
+  async function loadWeather() {
+    if (weatherLoading) return;
+    weatherLoading = true;
+    weatherError = '';
+    render();
+    try {
+      const response = await fetch('/api/weather', { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || '?? ??? ???? ????.');
+      weatherData = data;
+    } catch (error) {
+      weatherError = error.message || '?? ??? ???? ????.';
+    } finally {
+      weatherLoading = false;
+      if (location.hash === '#weather') render();
+    }
+  }
   function weather(){
-    const periods=['오전','낮','오후'],now=periods.indexOf(state.period);
-    const forecast=[['19°','맑음','0 mm','약한 바람','선선한 오전에 밭을 먼저 둘러보세요.'],['27°','햇볕 강함','0 mm','약한 바람','햇볕이 강한 낮에는 그늘에서 쉬어 가세요.'],['23°','비','4 mm','다소 강한 바람','비가 오기 전에 바깥 도구를 안으로 옮겨 두세요.']][now];
-    return block('아산시 송악면 · 6월 12일 예시','밭에 나가기 전 날씨',choices(periods,state.period,'period')+'<div class="rf-forecast"><strong>'+forecast[0]+'</strong><div>'+state.period+' · '+forecast[1]+'</div></div>'+row('예상 강수량',forecast[2])+row('바람',forecast[3]))+block('농작업 안내',forecast[4],'<p>시간대를 눌러 그때의 날씨와 할 일을 확인하세요.</p>',read(forecast.join('. ')));
+    if (!weatherData) return block('??? ? ???', '?? ?? ?? ??', '<p>' + esc(weatherLoading ? '??? ???? ???.' : weatherError || '??? ??? ??? ???.') + '</p><p class="rf-muted">??? ?????? ?? ?? ?????.</p>', weatherLoading ? '' : btn('?? ????', 'refreshWeather', true));
+    const d = weatherData;
+    const summary = '??? ?????? ??. ?? ' + d.temperature + '?. ' + (d.wind == null ? '' : '?? ?? ' + d.wind + '??. ') + (d.rain == null ? '' : '1?? ??? ' + d.rain + '.');
+    return block('??? ? ??? ?????? ??', '?? ?? ?? ??', '<div class="rf-forecast"><strong>' + esc(d.temperature) + '?</strong><div>??</div></div>' + row('??', d.humidity == null ? '?? ??' : esc(d.humidity) + '%') + row('??', d.wind == null ? '?? ??' : '?? ' + esc(d.wind) + 'm') + row('1?? ???', d.rain == null ? '?? ??' : esc(d.rain)) + '<p class="rf-muted">?? ?? ' + esc(d.observedAt) + ' ? ??? ?????</p><p><a href="https://www.weather.go.kr/" target="_blank" rel="noopener">??? ?????? ??? ?? ??</a></p>', read(summary) + btn('?? ??', 'refreshWeather'));
   }
   function travel(){
     const trips=[
@@ -81,6 +100,7 @@
   document.addEventListener('click',e=>{
     const el=e.target.closest('[data-r]');if(!el)return;
     const key=el.dataset.r;
+    if(key==='refreshWeather'){loadWeather();return}
     if(key==='read'){speak(el.dataset.say);return}
     if(key==='care'){go('care');return}
     if(key==='wait')state.waiting=!state.waiting;
