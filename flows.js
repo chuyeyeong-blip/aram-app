@@ -91,12 +91,27 @@
     return block('아산시 송악면 · 이동 안내','어디로 가고 싶으세요?', '<p>말할 목적지나 이용할 서비스를 골라 보세요.</p>'+choices(places,state.place,'place'))+
     (v?block('경로와 일정 · 예시',v[0],'<p>'+v[1]+'</p>'+row('시간',v[2])+row('장소',v[3])+'<p class="rf-muted">화면 체험용 정보입니다. 실제 운행은 기관에 확인하세요.</p>',read(v.join('. '))+btn('담당자에게 문의','care')):'');
   }
+  let welfareItems = null, welfareError = '', welfareLoading = false;
+  async function loadWelfare() {
+    if (welfareLoading) return;
+    welfareLoading = true; welfareError = ''; render();
+    try {
+      const response = await fetch('/api/welfare', { cache: 'no-store' });
+      if (!response.ok) throw new Error('공공 복지 정보를 불러오지 못했어요. 잠시 뒤 다시 확인해 주세요.');
+      const doc = new DOMParser().parseFromString(await response.text(), 'application/xml');
+      const code = doc.querySelector('resultCode')?.textContent?.trim();
+      if (doc.querySelector('parsererror') || (code && !['00', '0', '000'].includes(code))) throw new Error('공공 복지 정보를 불러오지 못했어요.');
+      welfareItems = Array.from(doc.querySelectorAll('servList')).map(item => ({ title: item.querySelector('servNm')?.textContent?.trim() || '', summary: item.querySelector('servDgst')?.textContent?.trim() || '' })).filter(item => item.title);
+    } catch (error) { welfareError = error.message || '공공 복지 정보를 불러오지 못했어요.'; }
+    finally { welfareLoading = false; if (location.hash === '#benefit') render(); }
+  }
   function benefit(){
     return '<section class="welfare-hero"><span class="welfare-kicker">순자님을 위한 복지 안내</span><h2>필요한 도움,<br>함께 찾아봐요</h2><p>어려운 복지 정보도<br>하나씩 살펴볼 수 있어요.</p><div class="welfare-bloom" aria-hidden="true">✿</div></section>'+
       '<h2 class="welfare-section-title">어떤 도움이 필요하세요?</h2><div class="welfare-links">'+
       '<a class="welfare-link" href="https://www.bokjiro.go.kr/" target="_blank" rel="noopener"><span class="welfare-icon">✚</span><span><strong>복지로 둘러보기</strong><small>복지 혜택 찾기와 신청</small></span><span aria-hidden="true">›</span></a>'+
       '<a class="welfare-link" href="tel:129"><span class="welfare-icon green">☎</span><span><strong>129 복지 상담 전화</strong><small>보건복지상담센터 연결</small></span><span aria-hidden="true">›</span></a>'+
       '<a class="welfare-link" href="tel:0415373613"><span class="welfare-icon gold">⌂</span><span><strong>송악면 복지 담당자</strong><small>노인복지·보건복지 상담</small></span><span aria-hidden="true">›</span></a></div>'+
+      block('공공데이터 · 아산시','우리 지역 복지 서비스', welfareLoading ? '<p>복지 정보를 불러오고 있어요.</p>' : welfareError ? '<p>'+esc(welfareError)+'</p>' : welfareItems ? (welfareItems.length ? welfareItems.map(item=>'<div class="rf-item"><strong>'+esc(item.title)+'</strong>'+(item.summary?'<span>'+esc(item.summary)+'</span>':'')+'</div>').join('') : '<p>조회된 복지 서비스가 없어요.</p>') : '<p>복지로에 등록된 아산시 복지 서비스를 확인해요.</p>', welfareLoading ? '' : btn(welfareItems?'다시 확인':'복지 정보 불러오기','loadWelfare',true))+
       block('복지로 공식 안내','맞춤형 급여 안내','<p>가입하면 받을 가능성이 있는 복지서비스를 안내받을 수 있어요. 실제 지원 여부는 신청 후 확인해요.</p>', '<a class="primary welfare-action" href="'+stories[0][5]+'" target="_blank" rel="noopener">신청 방법 알아보기</a>')+
       '<p class="rf-muted">전화 버튼은 기기의 전화 앱을 엽니다. 상담이 자동으로 접수되지는 않아요.</p>';
   }
@@ -113,6 +128,7 @@
     const el=e.target.closest('[data-r]');if(!el)return;
     const key=el.dataset.r;
     if(key==='refreshWeather'){loadWeather();return}
+    if(key==='loadWelfare'){loadWelfare();return}
     if(key==='read'){speak(el.dataset.say);return}
     if(key==='care'){go('care');return}
     if(key==='wait')state.waiting=!state.waiting;
