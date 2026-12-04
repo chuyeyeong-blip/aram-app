@@ -19,8 +19,8 @@
       if(active!==s){stream.getTracks().forEach(t=>t.stop());return}
       s.stream=stream;message('아람과 연결하고 있어요.');
       s.timer=setTimeout(()=>{if(active===s)finish('연결이 지연됐어요. 다시 시작해 주세요.')},35000);
-      const pc=s.pc=new RTCPeerConnection();s.audio.autoplay=true;document.body.append(s.audio);
-      pc.ontrack=e=>{if(active===s)s.audio.srcObject=e.streams[0]};
+      const pc=s.pc=new RTCPeerConnection();s.audio.autoplay=true;s.audio.setAttribute('playsinline','');document.body.append(s.audio);
+      pc.ontrack=e=>{if(active===s){s.audio.srcObject=e.streams[0];s.audio.play().catch(()=>{message('소리를 들으려면 아래 버튼을 눌러 주세요.');const button=document.createElement('button');button.className='secondary';button.textContent='음성 재생';button.onclick=()=>s.audio.play().then(()=>button.remove()).catch(()=>message('휴대전화의 소리 설정을 확인해 주세요.'));document.querySelector('#voice-state')?.after(button);});}};
       pc.onconnectionstatechange=()=>{if(active===s&&['failed','disconnected','closed'].includes(pc.connectionState))finish('연결이 끝났어요. 다시 시작할 수 있어요.')};
       pc.addTrack(stream.getAudioTracks()[0],stream);
       const dc=pc.createDataChannel('oai-events');
@@ -37,7 +37,7 @@
       if(!r.ok)throw Error(await r.text());await pc.setRemoteDescription({type:'answer',sdp:await r.text()});
     }catch(e){if(active===s)finish(e.name==='NotAllowedError'?'마이크 권한을 허용한 뒤 다시 시작해 주세요.':e.name==='NotFoundError'?'마이크를 연결한 뒤 다시 시작해 주세요.':e.message)}
   }
-  document.addEventListener('click',e=>{if(e.target.closest('[data-voice]')){if(active)finish('대화를 끝냈어요. 마이크가 꺼졌어요.');else start()}});
+  document.addEventListener('click',e=>{if(e.target.closest('[data-page="talk"]') && location.hash!=='#talk'){go('talk');if(!active)start();}else if(e.target.closest('[data-voice]')){if(active)finish('대화를 끝냈어요. 마이크가 꺼졌어요.');else start()}});
   function leave(){if(active)finish('대화가 끝났어요.');caption=''}
   window.addEventListener('hashchange',()=>{if(location.hash!=='#talk')leave()});window.addEventListener('pagehide',leave);
 })();
