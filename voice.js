@@ -70,6 +70,31 @@
     ready(session);
   }
 
+  async function runTool(session, call) {
+    let args = {};
+    try { args = JSON.parse(call.arguments) || {}; } catch {}
+    if (call.name === 'get_local_weather') {
+      const period = args.period === 'tomorrow' ? 'tomorrow' : 'today';
+      message('날씨를 확인하고 있어요.');
+      try {
+        const response = await fetch('/api/weather?period=' + period, {
+          signal: AbortSignal.any([session.cancel.signal, AbortSignal.timeout(11000)])
+        });
+        if (!response.ok) throw new Error('Weather unavailable');
+        const data = await response.json();
+        if (!data.speech) throw new Error('Weather summary unavailable');
+        return { speech: data.speech, source: data.source };
+      } catch {
+        return { speech: '지금 날씨를 확인하기 어려워요. 잠시 뒤 다시 물어봐 주세요.' };
+      }
+    }
+    const kind = ['map', 'taxi', 'benefit'].includes(args.service) ? args.service : '';
+    suggested = kind ? {kind, place: typeof args.place === 'string' ? args.place.slice(0, 100) : ''} : null;
+    const card = document.querySelector('#voice-action');
+    if (card) card.innerHTML = actionCard();
+    return { shown: Boolean(kind), message: '화면에 선택 버튼을 보여주었습니다. 실제 예약이나 신청은 완료되지 않았습니다.' };
+  }
+
   function openConversation(session) {
     clearTimeout(session.timer);
     const today = koreaDate.format(new Date());
@@ -116,7 +141,7 @@
     render();
   }
 
-  function handleEvent(session, event) {
+  async function handleEvent(session, event) {
     if (active !== session) return;
     if (event.type === 'error') {
       finish('대화 연결에 문제가 생겼어요. 다시 시작해 주세요.');
@@ -154,6 +179,7 @@
     } else if (event.type === 'response.created') {
       mute(session);
       session.phase = 'thinking';
+      session.responseId = event.response?.id;
       session.audioStarted = false;
       session.playbackEnded = false;
       caption = '';
@@ -169,6 +195,7 @@
       }
       message(session.playbackBlocked ? '소리 켜기를 눌러 주세요.' : friend + ' 님이 이야기하고 있어요.');
     } else if (event.type === 'output_audio_buffer.stopped') {
+      if (session.phase === 'tool' || (event.response_id && event.response_id !== session.responseId)) return;
       session.playbackEnded = true;
       session.pendingItem = null;
       ready(session);
@@ -180,16 +207,22 @@
         discardTurn(session, session.pendingItem);
         return;
       }
-      const calls = output.filter(item => item.type === 'function_call' && item.name === 'show_service');
+      const calls = output.filter(item => item.type === 'function_call' && ['get_local_weather', 'show_service'].includes(item.name));
       if (calls.length) {
+        session.phase = 'tool';
+        session.responseId = null;
+        waitForResponse(session);
+        const weatherResults = [];
         for (const call of calls) {
-          let args = {}; try { args = JSON.parse(call.arguments); } catch {}
-          const kind = ['map', 'taxi', 'benefit'].includes(args.service) ? args.service : '';
-          suggested = kind ? {kind, place: typeof args.place === 'string' ? args.place.slice(0, 100) : ''} : null;
-          const card = document.querySelector('#voice-action'); if (card) card.innerHTML = actionCard();
-          session.channel.send(JSON.stringify({type:'conversation.item.create', item:{type:'function_call_output', call_id:call.call_id, output:JSON.stringify({shown:!!kind, message:'화면에 선택 버튼을 보여주었습니다. 실제 예약이나 신청은 완료되지 않았습니다.'})}}));
+          const result = await runTool(session, call);
+          if (active !== session) return;
+          send(session, { type: 'conversation.item.create', item: { type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(result) } });
+          if (call.name === 'get_local_weather') weatherResults.push(result.speech);
         }
-        session.channel.send(JSON.stringify({type:'response.create'}));
+        const instructions = weatherResults.length && calls.every(call => call.name === 'get_local_weather')
+          ? '다음 날씨 안내를 한국어 존댓말로 그대로 읽으세요. 인사나 질문은 생략하세요. ' + weatherResults.join(' ')
+          : '도구의 결과만 사용해 쉬운 한국어 존댓말로 짧게 안내하세요.';
+        send(session, { type: 'response.create', response: { tool_choice: 'none', instructions } });
         waitForResponse(session);
         return;
       }
@@ -258,7 +291,10 @@
         });
       };
       channel.onclose = () => { if (active === session) finish('음성 연결이 끝났어요.'); };
-      channel.onmessage = event => { try { handleEvent(session, JSON.parse(event.data)); } catch { finish('대화 연결에 문제가 생겼어요. 다시 시작해 주세요.'); } };
+      channel.onmessage = async event => {
+        try { await handleEvent(session, JSON.parse(event.data)); }
+        catch { if (active === session) finish('대화 연결에 문제가 생겼어요. 다시 시작해 주세요.'); }
+      };
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       const result = await fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/sdp', 'X-Aram-Friend': ids[friends.indexOf(friend)] }, body: offer.sdp, signal: session.cancel.signal });

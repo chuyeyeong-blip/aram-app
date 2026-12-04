@@ -1,4 +1,4 @@
-﻿/* Resident journeys share the home shell, spoken guidance and navigation. */
+/* Resident journeys share the home shell, spoken guidance and navigation. */
 (() => {
   const initial = { waiting:false, conversation:[], memory:false, topic:'', story:'', local:-1, meal:false, dose:false, schedule:'', scan:false, place:'', period:'오전', lesson:0, course:'', benefit:false };
   const state = {...initial};
@@ -68,10 +68,18 @@
     }
   }
   function weather(){
-    if (!weatherData) return block('기상청 · 송악면', '지금 우리 동네 날씨', '<p>' + esc(weatherLoading ? '날씨를 불러오고 있어요.' : weatherError || '기상청 실황을 확인해 보세요.') + '</p><p class="rf-muted">송악면 행정복지센터 인근 격자 기준이에요.</p>', weatherLoading ? '' : btn('날씨 확인하기', 'refreshWeather', true));
+    const officialLink = '<p><a href="https://www.weather.go.kr/" target="_blank" rel="noopener">기상청 날씨누리</a></p>';
+    if (!weatherData) {
+      const status = weatherLoading ? '날씨를 불러오고 있어요.' : weatherError || '송악면 날씨와 챙길 물건을 알려드려요.';
+      return block('아산시 송악면', '오늘 날씨', '<p role="status">' + esc(status) + '</p>' + officialLink, weatherLoading ? '' : btn('날씨 확인하기', 'refreshWeather', true));
+    }
     const d = weatherData;
-    const summary = '송악면 행정복지센터 인근. 기온 ' + d.temperature + '도. ' + (d.wind == null ? '' : '풍속 초속 ' + d.wind + '미터. ') + (d.rain == null ? '' : '1시간 강수량 ' + d.rain + '.');
-    return block('기상청 · 송악면 행정복지센터 인근', '지금 우리 동네 날씨', '<div class="rf-forecast"><strong>' + esc(d.temperature) + '°</strong><div>기온</div></div>' + row('습도', d.humidity == null ? '정보 없음' : esc(d.humidity) + '%') + row('풍속', d.wind == null ? '정보 없음' : '초속 ' + esc(d.wind) + 'm') + row('1시간 강수량', d.rain == null ? '정보 없음' : esc(d.rain)) + '<p class="rf-muted">관측 기준 ' + esc(d.observedAt) + ' · 기상청 초단기실황</p><p><a href="https://www.weather.go.kr/" target="_blank" rel="noopener">기상청 날씨누리에서 예보와 특보 확인</a></p>', read(summary) + btn('다시 확인', 'refreshWeather'));
+    const temperature = '<div class="rf-forecast"><strong>' + esc(d.temperature) + '°</strong><div>' + (d.observed ? '현재 기온' : '시간대 예보 기온') + '</div></div>';
+    const rain = d.rainText ? '<p>' + esc(d.rainText) + '</p>' : '';
+    const license = d.licenseUrl ? ' · <a href="' + esc(d.licenseUrl) + '" target="_blank" rel="noopener">CC BY 4.0</a> · 아람이 요약했어요.' : '';
+    const attribution = '<p class="rf-muted">' + esc(d.observedAt) + ' 기준 · <a href="' + esc(d.sourceUrl) + '" target="_blank" rel="noopener">' + esc(d.source) + '</a>' + license + '</p>';
+    const status = weatherError || (weatherLoading ? '날씨를 갱신하고 있어요.' : '');
+    return block(esc(d.location), '오늘 날씨', temperature + rain + '<p><strong>' + esc(d.advice) + '</strong></p>' + attribution + (status ? '<p role="status">' + esc(status) + '</p>' : '') + officialLink, read(d.speech) + (weatherLoading ? '' : btn('다시 확인', 'refreshWeather')));
   }
   function taxi(){
     const destination = esc(state.taxiDestination || '');
