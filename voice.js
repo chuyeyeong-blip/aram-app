@@ -12,15 +12,28 @@
   let expression = 0;
   let standby = null;
   let standbyOn = false;
-  let autoListen = true;
   let suggested = null;
   const ids = ['seoyun', 'jiho', 'yuna', 'taejun'];
   const profiles = ['https://aram-asan.pages.dev/friends/seoyun/neutral.webp','https://aram-asan.pages.dev/friends/jiho/neutral.webp','https://aram-asan.pages.dev/friends/yuna/neutral.webp?v=3','https://aram-asan.pages.dev/friends/taejun/neutral.webp?v=2'];
   try { const saved = localStorage.getItem('aram-friend'); if (friends.includes(saved)) friend = saved; } catch {}
 
-  window.voicePanel = () => '<section class="companion"><div class="eyebrow">나의 AI 친구</div><h2>오늘은 누구와 이야기할까요?</h2><div class="companion-profile"><img src="' + profiles[friends.indexOf(friend)] + '" alt="' + esc(friend) + '의 모습"><div><strong>' + esc(friend) + '</strong><p><span class="standby-dot ' + (standbyOn?'on':'') + '"></span>' + (standbyOn?'대기 켜짐':'대기 꺼짐') + '</p></div></div><div class="companion-choices" aria-label="AI 친구 선택">' + friends.map((name, i) => '<button data-friend="' + i + '" aria-pressed="' + (name === friend) + '" ' + (active || standbyOn ? 'disabled' : '') + '>' + name + '</button>').join('') + '</div>' +
-    (location.protocol === 'file:' ? '<a class="primary companion-main" href="' + localOrigin + '/#talk">실시간 음성 대화 열기</a>' : '<button class="primary companion-main" data-voice>' + icon('mic') + (active ? '대화 끝내기' : '실시간 음성 대화 열기') + '</button>') +
-    '<p role="status" id="voice-state">' + esc(status) + '</p><p id="voice-caption">' + esc(caption) + '</p><div id="voice-action">' + actionCard() + '</div><button class="secondary" data-speak ' + (active?.phase === 'ready' && !autoListen ? '' : 'hidden') + '>말하기</button><button class="secondary" data-listen-mode aria-pressed="' + (!autoListen) + '">' + (autoListen ? '말할 때만 마이크 켜기' : '자동으로 듣기') + '</button><p class="standby-help">자동 듣기는 주변 말소리를 함께 인식할 수 있어요.</p><hr><h3>음성 대기 체험</h3><div class="standby-note">이 화면에서 친구 이름을 부르면 대화가 시작돼요. 대기를 켜면 브라우저의 음성 인식이 마이크를 사용해요.</div><button class="secondary companion-standby" data-standby ' + (active ? 'disabled' : '') + '>' + (standbyOn?'대기 끄기':'대기 켜기') + '</button><p class="standby-help">화면을 벗어나거나 대기를 끄면 듣기를 멈춰요. 지원 여부는 브라우저에 따라 달라요.</p></section>';
+  window.voicePanel = () => {
+    const portrait = '<img src="' + profiles[friends.indexOf(friend)] + '" alt="' + esc(friend) + '의 모습">';
+    if (active) {
+      return '<section class="companion live-voice" data-phase="' + active.phase + '"><h2>' + esc(friend) + ' 님과 음성 대화</h2>' + portrait +
+        '<div class="live-voice-indicator">' + icon('mic') + '</div><p role="status" id="voice-state">' + esc(status) + '</p>' +
+        '<p class="standby-help">말씀을 마치면 답해 드려요. 답변이 끝나면 다시 들을게요.</p>' +
+        '<button class="secondary live-voice-action" data-play-audio ' + (active.playbackBlocked ? '' : 'hidden') + '>소리 켜기</button>' +
+        '<button class="secondary live-voice-action" data-voice>대화 끝내기</button>' +
+        '<p id="voice-caption">' + esc(caption) + '</p><div id="voice-action">' + actionCard() + '</div></section>';
+    }
+    return '<section class="companion"><div class="eyebrow">나의 AI 친구</div><h2>오늘은 누구와 이야기할까요?</h2>' +
+      '<div class="companion-profile">' + portrait + '<div><strong>' + esc(friend) + '</strong><p><span class="standby-dot ' + (standbyOn ? 'on' : '') + '"></span>' + (standbyOn ? '대기 켜짐' : '대기 꺼짐') + '</p></div></div>' +
+      '<div class="companion-choices" aria-label="AI 친구 선택">' + friends.map((name, i) => '<button data-friend="' + i + '" aria-pressed="' + (name === friend) + '" ' + (standbyOn ? 'disabled' : '') + '>' + name + '</button>').join('') + '</div>' +
+      (location.protocol === 'file:' ? '<a class="primary companion-main" href="' + localOrigin + '/#talk">실시간 음성 대화 열기</a>' : '<button class="primary companion-main" data-voice>' + icon('mic') + '실시간 음성 대화 열기</button>') +
+      '<p role="status" id="voice-state">' + esc(status) + '</p>' + actionCard() + '<hr><h3>음성 대기 체험</h3><div class="standby-note">이 화면에서 친구 이름을 부르면 대화가 시작돼요. 대기를 켜면 브라우저의 음성 인식이 마이크를 사용해요.</div>' +
+      '<button class="secondary companion-standby" data-standby>' + (standbyOn ? '대기 끄기' : '대기 켜기') + '</button><p class="standby-help">화면을 벗어나거나 대기를 끄면 듣기를 멈춰요. 지원 여부는 브라우저에 따라 달라요.</p></section>';
+  };
 
   function actionCard() {
     if (!suggested) return '';
@@ -32,15 +45,11 @@
     status = text;
     const element = document.querySelector('#voice-state');
     if (element) element.textContent = text;
-  }
-
-  function showSpeak(show) {
-    const button = document.querySelector('[data-speak]');
-    if (button) button.hidden = !show;
+    const live = document.querySelector('.live-voice');
+    if (live && active) live.dataset.phase = active.phase;
   }
 
   function mute(session) {
-    clearTimeout(session.listenTimer);
     if (session.track) session.track.enabled = false;
   }
 
@@ -83,13 +92,11 @@
   }
 
   function ready(session) {
-    if (active !== session || session.phase === 'ready') return;
+    if (active !== session || session.phase === 'waiting' || session.phase === 'listening') return;
     clearTimeout(session.responseTimer);
-    mute(session);
-    session.phase = 'ready';
-    message(autoListen ? '말씀해 주세요.' : '말씀하시려면 말하기를 눌러 주세요.');
-    showSpeak(!autoListen);
-    if (autoListen) listen(session);
+    session.phase = 'waiting';
+    session.track.enabled = true;
+    message('말씀해 주세요.');
   }
 
   function finish(text) {
@@ -98,7 +105,6 @@
     if (session) {
       clearTimeout(session.timer);
       clearTimeout(session.responseTimer);
-      clearTimeout(session.listenTimer);
       session.cancel.abort();
       session.stream?.getTracks().forEach(track => track.stop());
       session.pc?.close();
@@ -110,21 +116,6 @@
     render();
   }
 
-  function listen(session) {
-    if (active !== session || session.phase !== 'ready') return;
-    session.phase = 'listening';
-    showSpeak(false);
-    session.track.enabled = true;
-    message('듣고 있어요. 편하게 말씀하세요.');
-    if (!autoListen) session.listenTimer = setTimeout(() => {
-      if (active === session && session.phase === 'listening') {
-        mute(session);
-        session.channel.send(JSON.stringify({ type: 'input_audio_buffer.clear' }));
-        ready(session);
-      }
-    }, 20000);
-  }
-
   function handleEvent(session, event) {
     if (active !== session) return;
     if (event.type === 'error') {
@@ -133,10 +124,10 @@
       if (event.session?.audio?.input?.turn_detection?.create_response === false) {
         openConversation(session);
       }
-    } else if (event.type === 'input_audio_buffer.speech_started' && session.phase === 'listening') {
-      clearTimeout(session.listenTimer);
+    } else if (event.type === 'input_audio_buffer.speech_started' && session.phase === 'waiting') {
+      session.phase = 'listening';
       message('말씀을 듣고 있어요.');
-    } else if (['input_audio_buffer.speech_stopped', 'input_audio_buffer.committed'].includes(event.type) && session.phase === 'listening') {
+    } else if (['input_audio_buffer.speech_stopped', 'input_audio_buffer.committed'].includes(event.type) && ['waiting', 'listening'].includes(session.phase)) {
       mute(session);
       session.pendingItem = event.item_id;
       session.phase = 'checking';
@@ -170,12 +161,13 @@
       if (element) element.textContent = '';
     } else if (event.type === 'output_audio_buffer.started') {
       session.audioStarted = true;
+      session.phase = 'speaking';
       if (session.greetingDay) {
         lastGreeting = session.greetingDay;
         try { localStorage.setItem(greetingKey, lastGreeting); } catch {}
         session.greetingDay = null;
       }
-      message('아람이 이야기하고 있어요.');
+      message(session.playbackBlocked ? '소리 켜기를 눌러 주세요.' : friend + ' 님이 이야기하고 있어요.');
     } else if (event.type === 'output_audio_buffer.stopped') {
       session.playbackEnded = true;
       session.pendingItem = null;
@@ -218,6 +210,7 @@
     const session = { cancel: new AbortController(), audio: new Audio(), phase: 'connecting' };
     active = session;
     caption = '';
+    suggested = null;
     render();
     message('연결을 준비하고 있어요.');
     try {
@@ -225,7 +218,7 @@
       if (!response.ok || !(await response.json()).ready) throw Error('음성 서비스 설정을 확인해 주세요.');
       if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) throw Error('마이크를 지원하는 브라우저에서 열어 주세요.');
       message('마이크 사용을 허용해 주세요.');
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       if (active !== session) { stream.getTracks().forEach(track => track.stop()); return; }
       session.stream = stream;
       session.track = stream.getAudioTracks()[0];
@@ -238,14 +231,13 @@
       document.body.append(session.audio);
       pc.ontrack = event => {
         if (active !== session) return;
-        session.audio.srcObject = event.streams[0];
+        session.audio.srcObject = event.streams[0] || new MediaStream([event.track]);
         session.audio.play().catch(() => {
+          if (active !== session) return;
+          session.playbackBlocked = true;
           message('소리를 들으려면 아래 버튼을 눌러 주세요.');
-          const button = document.createElement('button');
-          button.className = 'secondary';
-          button.textContent = '음성 재생';
-          button.onclick = () => session.audio.play().then(() => button.remove()).catch(() => message('휴대전화의 소리 설정을 확인해 주세요.'));
-          document.querySelector('#voice-state')?.after(button);
+          const button = document.querySelector('[data-play-audio]');
+          if (button) button.hidden = false;
         });
       };
       pc.onconnectionstatechange = () => {
@@ -261,7 +253,7 @@
           session: { type: 'realtime', audio: { input: {
             noise_reduction: { type: 'near_field' },
             transcription: { model: 'gpt-4o-mini-transcribe', language: 'ko' },
-            turn_detection: { type: 'semantic_vad', eagerness: 'low', interrupt_response: false, create_response: false }
+            turn_detection: { type: 'semantic_vad', eagerness: 'medium', interrupt_response: false, create_response: false }
           } } }
         });
       };
@@ -280,8 +272,16 @@
   document.addEventListener('click', event => {
     const choice = event.target.closest('[data-friend]');
     const service = event.target.closest('[data-voice-action]')?.dataset.voiceAction;
-    if (event.target.closest('[data-listen-mode]')) { autoListen = !autoListen; if (active && !autoListen && active.phase === 'listening') { mute(active); active.channel.send(JSON.stringify({type:'input_audio_buffer.clear'})); active.phase='ready'; message('말씀하시려면 말하기를 눌러 주세요.'); } else if (active && autoListen && active.phase === 'ready') listen(active); render(); }
-    else if (service === 'taxi') { window.openAramTaxi(); }
+    const play = event.target.closest('[data-play-audio]');
+    if (play && active) {
+      const session = active;
+      session.audio.play().then(() => {
+        if (active !== session) return;
+        session.playbackBlocked = false;
+        play.hidden = true;
+        if (session.phase === 'waiting') message('말씀해 주세요.');
+      }).catch(() => { if (active === session) message('기기 소리 설정을 확인해 주세요.'); });
+    } else if (service === 'taxi') { window.openAramTaxi(); }
     else if (service === 'benefit') { go('benefit'); }
     else if (event.target.closest('[data-standby]')) { toggleStandby(); }
     else if (event.target.closest('[data-expression]') && !active) { expression = (expression + 1) % expressions.length; render(); }
@@ -291,8 +291,6 @@
       render();
     } else if (event.target.closest('[data-page="talk"]') && location.hash !== '#talk') {
       go('talk');
-    } else if (event.target.closest('[data-speak]')) {
-      if (active) listen(active);
     } else if (event.target.closest('[data-voice]')) {
       if (active) finish('대화를 끝냈어요. 마이크가 꺼졌어요.');
       else start();
